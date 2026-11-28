@@ -1,0 +1,8 @@
+Options -Indexes
+DirectoryIndex index.php
+RewriteEngine On
+RewriteRule (^|/)\.(?!well-known(?:/|$)) - [F,L]
+RewriteRule ^(?:app|database|docs|tests)(?:/|$) - [F,L,NC]
+<FilesMatch "(?i)^(config.*|README\.md|.*\.(?:sql|ini|log|bak|env))$">
+  Require all denied
+</FilesMatch>

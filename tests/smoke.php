@@ -1,0 +1,24 @@
+<?php
+declare(strict_types=1);
+if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
+define('MYRECORDS',true);
+require dirname(__DIR__).'/app/bootstrap.php';
+function check(bool $ok,string $message): void {if(!$ok)throw new RuntimeException($message);}
+function expect_failure(callable $f): void {try{$f();}catch(DomainException $e){return;}throw new RuntimeException('Expected validation failure');}
+check(email_value(' TEST@GMAIL.COM ')==='test@gmail.com','Normalize email');
+check(email_value('',true)===null,'Optional email');
+expect_failure(fn()=>email_value("x@example.com\r\nBcc: bad@example.com"));
+check(count(labels())===6,'Six supported records');
+$_POST=['records'=>['incentives','absences','absences']];check(requested_fields()===['absences','incentives'],'Canonical record keys');
+$_POST=['records'=>[['bad']]];expect_failure(fn()=>requested_fields());
+$_POST=['year'=>'2026','quarter'=>'4'];check(period_input()===[2026,4],'Quarter validation');
+$_POST=['year'=>'2026','quarter'=>'5'];expect_failure(fn()=>period_input());
+$_POST=['values'=>['absences'=>'1.44','performance'=>'80.80','tardiness'=>'82','minor'=>'0']];
+check(values_input(['absences','performance','tardiness','minor'],true)===['absences'=>1.44,'performance'=>80.8,'tardiness'=>82,'minor'=>0],'Record validation');
+check(format_value('tardiness',82)==='82 mins','Minutes label');
+check(format_value('performance',80.8)==='80.8%','Percentage label');
+$_POST=['values'=>['performance'=>'101']];expect_failure(fn()=>values_input(['performance'],true));
+$_POST=['values'=>['minor'=>'1.5']];expect_failure(fn()=>values_input(['minor'],true));
+$_POST=['values'=>[]];expect_failure(fn()=>values_input(['absences'],true));
+check(reference(['report_year'=>2026,'id'=>12])==='MR-2026-000012','Reference');
+echo "MyRecords smoke checks passed.\n";

@@ -1,0 +1,81 @@
+-- MyRecords 1.0.0, MySQL 8 / MariaDB 10.4+. Import into a dedicated empty database.
+SET NAMES utf8mb4;
+CREATE TABLE IF NOT EXISTS employees (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ full_name VARCHAR(180) NOT NULL,
+ company VARCHAR(120) NOT NULL DEFAULT 'RS8 Moto Corp',
+ department VARCHAR(120) NOT NULL,
+ position VARCHAR(120) NOT NULL DEFAULT '',
+ location VARCHAR(120) NOT NULL DEFAULT '',
+ email VARCHAR(254) NULL UNIQUE,
+ google_sub VARCHAR(255) NULL UNIQUE,
+ employment_status ENUM('Active','Resigned','Terminated','Archived') NOT NULL DEFAULT 'Active',
+ enabled TINYINT(1) NOT NULL DEFAULT 1,
+ access_version INT UNSIGNED NOT NULL DEFAULT 1,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS staff (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ email VARCHAR(254) NOT NULL UNIQUE,
+ google_sub VARCHAR(255) NULL UNIQUE,
+ role ENUM('admin','processor','approver') NOT NULL,
+ enabled TINYINT(1) NOT NULL DEFAULT 1,
+ access_version INT UNSIGNED NOT NULL DEFAULT 1,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS periods (
+ report_year SMALLINT UNSIGNED NOT NULL,
+ quarter TINYINT UNSIGNED NOT NULL,
+ is_open TINYINT(1) NOT NULL DEFAULT 0,
+ PRIMARY KEY (report_year,quarter)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT IGNORE INTO periods (report_year,quarter,is_open) VALUES (2026,1,1),(2026,2,1),(2026,3,1),(2026,4,0);
+CREATE TABLE IF NOT EXISTS quarterly_records (
+ employee_id BIGINT UNSIGNED NOT NULL,
+ report_year SMALLINT UNSIGNED NOT NULL,
+ quarter TINYINT UNSIGNED NOT NULL,
+ record_values JSON NOT NULL,
+ updated_by BIGINT UNSIGNED NOT NULL,
+ updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ PRIMARY KEY (employee_id,report_year,quarter),
+ FOREIGN KEY (employee_id) REFERENCES employees(id),
+ FOREIGN KEY (updated_by) REFERENCES staff(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS requests (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ employee_id BIGINT UNSIGNED NOT NULL,
+ report_year SMALLINT UNSIGNED NOT NULL,
+ quarter TINYINT UNSIGNED NOT NULL,
+ requested JSON NOT NULL,
+ request_hash CHAR(64) NOT NULL,
+ submitted_email VARCHAR(254) NOT NULL,
+ consent_version VARCHAR(20) NOT NULL,
+ status ENUM('pending','processing','for_approval','email_failed','completed','rejected','cancelled') NOT NULL DEFAULT 'pending',
+ snapshot JSON NULL,
+ verified_email VARCHAR(254) NULL,
+ verified_version INT UNSIGNED NULL,
+ processed_by BIGINT UNSIGNED NULL,
+ approved_by BIGINT UNSIGNED NULL,
+ remarks VARCHAR(500) NULL,
+ sent_at TIMESTAMP NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ INDEX employee_period (employee_id,report_year,quarter),
+ INDEX status_created (status,created_at),
+ FOREIGN KEY (employee_id) REFERENCES employees(id),
+ FOREIGN KEY (processed_by) REFERENCES staff(id),
+ FOREIGN KEY (approved_by) REFERENCES staff(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS audit_log (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ actor_type VARCHAR(20) NOT NULL,
+ actor_id BIGINT UNSIGNED NULL,
+ event VARCHAR(60) NOT NULL,
+ employee_id BIGINT UNSIGNED NULL,
+ request_id BIGINT UNSIGNED NULL,
+ details JSON NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ INDEX audit_event (event,created_at),
+ INDEX audit_employee (employee_id,created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
