@@ -11,7 +11,7 @@ function check_field(string $name,string $label,bool $checked=false,string $valu
 function text_area(string $name,string $label,bool $required=false): void {echo '<label class="field"><span>'.h($label).($required?' *':'').'</span><textarea name="'.h($name).'" maxlength="500" rows="3"'.($required?' required':'').'></textarea></label>';}
 function badge_state(string $s): string {return '<span class="pill state-'.h($s).'">'.h(state_text($s)).'</span>';}
 function start_page(string $title,?array $u=null,string $active=''): void {
- echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'.h($title).' | RS8 MyRecords</title><link rel="stylesheet" href="/assets/style.css"><script defer src="/assets/app.js"></script></head><body>';
+ echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'.h($title).' | RS8 MyRecords</title><link rel="stylesheet" href="/assets/style.css?v=1.1.1"><script defer src="/assets/app.js?v=1.1.1"></script></head><body>';
  if($u&&$u['type']==='staff'){
   echo '<div class="shell"><aside class="sidebar"><div class="brand"><span class="logo">RS8</span><div><strong>MyRecords</strong><small>HR Administration</small></div></div><nav>';
   $menu=['dashboard'=>'Dashboard','requests'=>'Records Requests'];
@@ -26,7 +26,7 @@ function start_page(string $title,?array $u=null,string $active=''): void {
  }
  if(isset($_SESSION['flash'])){$f=$_SESSION['flash'];unset($_SESSION['flash']);echo '<div role="status" class="notice '.h($f['type']).'">'.h($f['message']).'</div>';}
 }
-function finish_page(?array $u=null): void {echo '<footer>RS8 MyRecords &middot; Confidential HR records &middot; v1.1.0</footer></main>'.($u&&$u['type']==='staff'?'</div>':'').'</body></html>';}
+function finish_page(?array $u=null): void {echo '<footer>RS8 MyRecords &middot; Confidential HR records &middot; v1.1.1</footer></main>'.($u&&$u['type']==='staff'?'</div>':'').'</body></html>';}
 function heading(string $title,string $subtitle=''): void {echo '<div class="heading"><h1>'.h($title).'</h1>'.($subtitle!==''?'<p>'.h($subtitle).'</p>':'').'</div>';}
 function empty_state(string $text): void {echo '<div class="empty">'.h($text).'</div>';}
 function view_error(string $message,?array $u=null): void {start_page('Notice',$u);echo '<section class="card narrow">';heading('MyRecords notice',$message);echo link_to('home','Return to portal',[],'primary');echo '</section>';finish_page($u);}
@@ -56,11 +56,17 @@ function view_submitted(array $u): void {
  echo '<dl><dt>Registered email</dt><dd>'.h($u['email']).'</dd></dl><p class="muted">No records or request history are available in this portal. Check your email after HR verification. For concerns or follow-up, contact HR and provide your reference number.</p>';
  echo link_to('new','Submit another request',[],'secondary').'</section>';finish_page($u);
 }
+function view_email_usage(): void {
+ echo '<section class="card email-usage" id="email-usage" aria-labelledby="email-usage-title"><div class="between usage-heading"><div><h2 id="email-usage-title">Daily Email Usage</h2><p class="muted">Brevo &middot; Account-wide email credits</p></div><button type="button" class="secondary usage-refresh" id="usage-refresh">Refresh</button></div>';
+ echo '<div id="usage-message" class="usage-message" role="status" aria-live="polite">Checking Brevo credits...</div>';
+ echo '<div id="usage-daily" hidden><div class="usage-metrics"><div><small>Used today</small><strong id="usage-used">&mdash;</strong></div><div><small>Remaining</small><strong id="usage-remaining">&mdash;</strong></div><div><small>Daily allowance</small><strong id="usage-limit">&mdash;</strong></div></div><progress id="usage-progress" max="300" value="0" aria-label="Daily email credits used"></progress><div class="between usage-caption"><span id="usage-percent"></span><span id="usage-level"></span></div></div>';
+ echo '<div id="usage-other" hidden></div><div class="usage-footer"><small id="usage-checked">No verified balance yet</small><small>Includes other systems using the same Brevo account. Refreshes automatically while open.</small></div><noscript><p class="muted">Enable JavaScript to check current email credits.</p></noscript></section>';
+}
 function view_dashboard(array $u): void {
  start_page('HR dashboard',$u,'dashboard');heading('HR Dashboard','Monitor requests and confidential records release.');
  $counts=[];foreach(all('SELECT status,COUNT(*) AS n FROM requests GROUP BY status') as $r)$counts[$r['status']]=(int)$r['n'];
  $cards=['pending'=>'Pending','processing'=>'Processing','for_approval'=>'Ready to release (legacy)','email_failed'=>'Email failed','completed'=>'Completed'];
- echo '<div class="stats">';foreach($cards as $k=>$l)if($k!=='for_approval'||!empty($counts[$k]))echo '<a class="stat" href="'.h(route('requests',['status'=>$k])).'"><span>'.h($l).'</span><strong>'.($counts[$k]??0).'</strong></a>';echo '</div><section class="card"><div class="between"><h2>Recent requests</h2>'.link_to('requests','View all',[],'text-link').'</div>';
+ echo '<div class="stats">';foreach($cards as $k=>$l)if($k!=='for_approval'||!empty($counts[$k]))echo '<a class="stat" href="'.h(route('requests',['status'=>$k])).'"><span>'.h($l).'</span><strong>'.($counts[$k]??0).'</strong></a>';echo '</div>';view_email_usage();echo '<section class="card"><div class="between"><h2>Recent requests</h2>'.link_to('requests','View all',[],'text-link').'</div>';
  request_table(all('SELECT r.*,e.full_name,e.department FROM requests r JOIN employees e ON e.id=r.employee_id ORDER BY r.id DESC LIMIT 12'));echo '</section>';finish_page($u);
 }
 function request_table(array $rows): void {
@@ -166,7 +172,7 @@ function view_quarterly(array $u): void {
 }
 function view_settings(array $u): void {
  start_page('Settings',$u,'settings');heading('System Settings','Control available reporting periods. Open a quarter when HR is ready to process requests.');
- echo '<section class="card"><h2>Reporting periods</h2><div class="table-wrap"><table><thead><tr><th>Period</th><th>Employee requests</th></tr></thead><tbody>';foreach(all('SELECT * FROM periods ORDER BY report_year DESC,quarter DESC') as $p)echo '<tr><td>'.h(period_text($p)).'</td><td>'.($p['is_open']?'Open':'Closed').'</td></tr>';echo '</tbody></table></div></section><section class="card narrow"><h2>Add or update period</h2>';begin_form('period_save','stack');echo '<div class="two-col">';input_field('year','Year',date('Y'),'number',true,'min="2000" max="2099"');select_field('quarter','Quarter',[1=>'Q1',2=>'Q2',3=>'Q3',4=>'Q4'],4,true);echo '</div>';check_field('is_open','Allow employee requests');end_form('Save period');echo '</section><section class="card"><h2>Integrations</h2><p>Google OAuth and SMTP are configured in the private server configuration file. Monday.com integration is planned for phase 2.</p></section>';finish_page($u);
+ echo '<section class="card"><h2>Reporting periods</h2><div class="table-wrap"><table><thead><tr><th>Period</th><th>Employee requests</th></tr></thead><tbody>';foreach(all('SELECT * FROM periods ORDER BY report_year DESC,quarter DESC') as $p)echo '<tr><td>'.h(period_text($p)).'</td><td>'.($p['is_open']?'Open':'Closed').'</td></tr>';echo '</tbody></table></div></section><section class="card narrow"><h2>Add or update period</h2>';begin_form('period_save','stack');echo '<div class="two-col">';input_field('year','Year',date('Y'),'number',true,'min="2000" max="2099"');select_field('quarter','Quarter',[1=>'Q1',2=>'Q2',3=>'Q3',4=>'Q4'],4,true);echo '</div>';check_field('is_open','Allow employee requests');end_form('Save period');echo '</section><section class="card"><h2>Integrations</h2><p>Google OAuth and SMTP are configured in the private server configuration file. For Daily Email Usage, the administrator must set brevo_api_key from the same Brevo account as the SMTP login. No API key is displayed in the portal. Monday.com integration is planned for phase 2.</p></section>';finish_page($u);
 }
 function view_staff(array $u): void {
  start_page('User management',$u,'staff');heading('User Management','Grant HR staff least-privilege access. Admin manages the whole portal. Processor and approver can both verify and release in one action; processor can also encode quarterly source records.');

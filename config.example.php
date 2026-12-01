@@ -13,5 +13,6 @@ return [
     'smtp_port' => 465,
     'smtp_user' => '',
     'smtp_password' => '',
+    'brevo_api_key' => '', // Optional: same-account Brevo API key for credit monitoring only.
     'mail_from' => '', // Authorized sender mailbox, usually same as smtp_user.
 ];

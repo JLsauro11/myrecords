@@ -5,6 +5,8 @@ require __DIR__.'/app/bootstrap.php';
 require __DIR__.'/app/smtp.php';
 require __DIR__.'/app/actions.php';
 require __DIR__.'/app/views.php';
+require __DIR__.'/app/email_usage.php';
+if(($_GET['page']??null)==='email_usage')email_usage_endpoint();
 ob_start();
 try{
  $c=config();db()->query('SELECT id FROM employees LIMIT 1');

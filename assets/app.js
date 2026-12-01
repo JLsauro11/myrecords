@@ -3,4 +3,74 @@ document.addEventListener('DOMContentLoaded',()=>{
  const master=document.getElementById('select-all');
  const records=[...document.querySelectorAll('input[name="records[]"]')];
  if(master){const refresh=()=>{master.checked=records.length>0&&records.every(x=>x.checked);master.indeterminate=records.some(x=>x.checked)&&!master.checked;};master.addEventListener('change',()=>records.forEach(x=>x.checked=master.checked));records.forEach(x=>x.addEventListener('change',refresh));refresh();}
+ const usage=document.getElementById('email-usage');
+ if(!usage)return;
+ const el=id=>document.getElementById(id);
+ const btn=el('usage-refresh'),msg=el('usage-message'),daily=el('usage-daily'),other=el('usage-other'),checked=el('usage-checked');
+ const number=new Intl.NumberFormat('en-PH');
+ const date=new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
+ const messages={
+  not_configured:'Email usage not connected. Ask the administrator to configure the Brevo API key.',
+  not_brevo:'Current SMTP provider is not Brevo.',
+  access_denied:'Brevo rejected the API access. Check the API key, account permissions and authorized server IP.',
+  account_mismatch:'The API account does not match the configured Brevo SMTP login. No balance shown.',
+  account_unverified:'Brevo SMTP account could not be verified. No balance shown.',
+  unknown_plan:'A daily email allowance could not be confirmed for this plan. Check Usage and Plan in Brevo.',
+  invalid_balance:'Brevo returned an unexpected credit balance. No estimate is shown.',
+  rate_limited:'Brevo API rate limit reached. The dashboard will retry automatically.',
+  unavailable:'Current Brevo balance is unavailable. The dashboard will retry automatically.',
+  unauthorized:'Your HR session has expired. Sign in again.'
+ };
+ let busy=false,lastAttempt=0,authExpired=false;
+ function clear(){
+  daily.hidden=true;other.hidden=true;other.replaceChildren();
+  for(const id of ['usage-used','usage-remaining','usage-limit'])el(id).textContent='—';
+  el('usage-progress').value=0;el('usage-percent').textContent='';el('usage-level').textContent='';
+  usage.dataset.level='';checked.textContent='No verified balance yet';
+ }
+ function status(text){msg.textContent=text;msg.hidden=!text;}
+ function show(data){
+  clear();
+  if(!data||typeof data.status!=='string'){status(messages.unavailable);return;}
+  if(Number.isSafeInteger(data.checked_at))checked.textContent='Last checked: '+date.format(new Date(data.checked_at*1000))+' PHT';
+  if(data.status==='daily'&&Number.isSafeInteger(data.limit)&&data.limit>0&&Number.isSafeInteger(data.used)&&Number.isSafeInteger(data.remaining)&&data.used>=0&&data.remaining>=0&&data.used+data.remaining===data.limit){
+   const percent=Math.round(data.used/data.limit*100);
+   el('usage-used').textContent=number.format(data.used);
+   el('usage-remaining').textContent=number.format(data.remaining);
+   el('usage-limit').textContent=number.format(data.limit);
+   el('usage-progress').max=data.limit;el('usage-progress').value=data.used;
+   el('usage-percent').textContent=percent+'% used · Free plan';
+   const level=data.remaining===0?'exhausted':data.remaining<=Math.floor(data.limit*.2)?'low':'available';
+   usage.dataset.level=level;
+   el('usage-level').textContent=level==='exhausted'?'Daily limit reached':level==='low'?'Low credits':'Credits available';
+   daily.hidden=false;status('');return;
+  }
+  if(data.status==='other_plan'&&Array.isArray(data.balances)&&data.balances.length&&data.balances.every(x=>typeof x.label==='string'&&Number.isSafeInteger(x.remaining)&&x.remaining>=0)){
+   for(const b of data.balances){
+    const row=document.createElement('div'),label=document.createElement('small'),value=document.createElement('strong');
+    row.className='usage-other-row';label.textContent=b.label;value.textContent=number.format(b.remaining);row.append(label,value);other.append(row);
+   }
+   other.hidden=false;status('Current plan is not a daily Free plan. These are Brevo-reported remaining credit balances.');return;
+  }
+  authExpired=data.status==='unauthorized';
+  status(messages[data.status]||messages.unavailable);
+ }
+ async function refresh(){
+  if(busy||authExpired)return;
+  busy=true;lastAttempt=Date.now();btn.disabled=true;
+  clear();status('Checking Brevo credits...');
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+  try{
+   const res=await fetch('/index.php?page=email_usage',{method:'GET',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'},signal:controller.signal});
+   if(res.status===403){show({status:'unauthorized'});return;}
+   if(!res.ok)throw new Error('Unavailable');
+   show(await res.json());
+  }catch(e){clear();status(messages.unavailable);}
+  finally{clearTimeout(timeout);busy=false;btn.disabled=authExpired;}
+ }
+ btn.addEventListener('click',refresh);
+ refresh();
+ setInterval(()=>{if(!document.hidden&&Date.now()-lastAttempt>=55000)refresh();},60000);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastAttempt>=60000)refresh();});
+ window.addEventListener('pageshow',e=>{if(e.persisted)refresh();});
 });

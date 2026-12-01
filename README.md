@@ -1,8 +1,8 @@
 # MyRecords — RS8 Employee Records Request Portal
 
-Version 1.1.0 (email-only employee records, single-step HR release).
+Version 1.1.1 (adds Brevo account-wide Daily Email Usage; preserves the email-only, single-step HR workflow).
 
-Existing installations: deploy the new main commit only. No schema migration, reset, credential change or re-import is required. Back up before deploying. Old portal release links are disabled; existing completed requests remain in HR history and can receive a one-time email copy from HR if their verified email/access version still matches. No automatic resend.
+Existing installations: deploy the new main commit only. No schema migration, reset or re-import is required. The optional new brevo_api_key setting enables account-credit monitoring; existing SMTP credentials remain unchanged. Back up before deploying. Old portal release links are disabled; existing completed requests remain in HR history and can receive a one-time email copy from HR if their verified email/access version still matches. No automatic resend.
 
 PHP 8.2+ and MySQL 8 / MariaDB 10.4+, no framework or Composer install required. Responsive employee portal, registered Google email matching, HR employee masterlist, manual quarterly records, HR verification/approval, SMTP records release (HTML and plain text), internal HR request history and audit log.
 
@@ -16,6 +16,16 @@ PHP 8.2+ and MySQL 8 / MariaDB 10.4+, no framework or Composer install required.
 6. Set smtp_host, smtp_port (465 implicit TLS or 587 STARTTLS), smtp_user, smtp_password and mail_from to a real authorized sending mailbox. The default SMTP host is a placeholder for Hostinger email; verify the correct settings for your mailbox. Do not use a personal Google password. Test acceptance and mailbox receipt. Requested record values are included directly in the email body. Verify sending and recipient authorization. Email is confidential but cannot be revoked once delivered; protect mailboxes and follow HR privacy and retention policies.
 7. Open the portal and use HR Administration sign-in with the bootstrap admin Google account. Register a fictional test employee under Manage Employees. Use the matching employee Google account to submit a request, then click Verify & Send Email as authorized HR. Verify the email arrives at the registered account and contains only the selected values; test old portal URLs return no records.
 8. Confirm that /.git/config, /database/schema.sql, /app/bootstrap.php, /config.example.php and /docs/requirements.md are denied (403 or 404). If any is accessible, stop deployment and correct web server access rules. Keep the repository private if possible. Never put actual employee records, exports, secrets or configuration into GitHub.
+
+## Brevo Daily Email Usage
+
+Generate a dedicated Brevo API key in Settings > SMTP & API > API Keys & MCP, from the SAME account that supplies smtp_user. Use Restricted access with the account-details permission if available; the required endpoint is GET /v3/account. Authorize the correct Hostinger outbound IP if Brevo blocks the request. Never disable security restrictions just to make the monitor work. Add 'brevo_api_key' => 'YOUR_BREVO_API_KEY', to the existing private myrecords-config.php outside public_html; do not replace any SMTP values or expose the key to the browser or GitHub.
+
+The HR dashboard reads the provider's remaining email credits from GET https://api.brevo.com/v3/account (plan credits), compares the returned SMTP login to the configured login, ignores SMS balances, and derives used credits as 300 minus the remaining balance only for an unambiguous Free plan. It never infers account balance from local sent requests. Subscription or prepaid balances are shown separately without a daily denominator; ambiguous or invalid data and failed requests show an unavailable state, not zero. Credits are account-wide and may be updated by other systems or queued messages between checks. This is an informational snapshot, not a reservation of credits, send gate, or proof of final delivery. No local midnight reset is assumed.
+
+Refreshes on dashboard entry, manually and roughly every minute while visible. A short shared 60-second cache outside public_html limits requests; a 120-second session cache is used if the directory is not writable. The last-checked timestamp is the provider query time in PHT, not an estimated time of reset. API errors do not affect SMTP or request processing. A missing key shows not configured. For acceptance testing, compare the dashboard's balance with the same Brevo account's Usage and Plan screen, send a test email, check again after the cache interval, test another system using the same account, and verify missing/invalid credentials don't display a fictitious balance. No automatic sending or user records are included in the API request.
+
+Official docs: https://developers.brevo.com/reference/get-account and https://help.brevo.com/hc/en-us/articles/208580669-FAQs-What-are-the-limits-of-the-Free-plan
 
 ## Workflow
 - Employee name and department are pulled from the masterlist. No Employee ID or editable email field. Select year, quarter, six possible requested records, and consent.
