@@ -19,7 +19,8 @@ jobs:
       - name: Logo and favicon XML checks
         run: python3 -c "import xml.etree.ElementTree as E; E.parse('assets/rs8-logo.svg'); E.parse('assets/favicon.svg')"
   deletion-integration:
-    runs-on: ubuntu-latest
+    # Playwright 1.51 supports Ubuntu 24.04; ubuntu-latest has moved to 26.04.
+    runs-on: ubuntu-24.04
     services:
       mysql:
         image: mysql:8.4
@@ -67,11 +68,20 @@ jobs:
           mkdir -p "$RUNNER_TEMP/myrecords-ui"
           php tests/ui-render.php "$RUNNER_TEMP/myrecords-ui"
           cp -r assets "$RUNNER_TEMP/myrecords-ui/"
+      - name: Set up supported browser-test Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Browser layout and interaction checks
         run: |
           python3 -m pip install playwright==1.51.0
           python3 -m playwright install --with-deps chromium
           python3 -m http.server 8792 --bind 127.0.0.1 --directory "$RUNNER_TEMP/myrecords-ui" >/tmp/myrecords-ui-server.log 2>&1 &
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent http://127.0.0.1:8792/dashboard.html >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:8792/dashboard.html >/dev/null
           python3 tests/ui-browser.py "$RUNNER_TEMP/myrecords-ui"
       - name: Upload synthetic UI screenshots
         if: always()
