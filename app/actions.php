@@ -59,7 +59,7 @@ function submit_request(): never {
   query('INSERT INTO requests(employee_id,report_year,quarter,requested,request_hash,submitted_email,consent_version) VALUES(?,?,?,?,?,?,?)',[$u['id'],$y,$q,json($keys),$hash,$e['email'],'1.1']);
   $id=(int)db()->lastInsertId();audit('request_submitted',(int)$u['id'],$id);hr_notice_enqueue($id);return $id;
  });
- $_SESSION['submission_receipt']=reference(['id'=>$id,'report_year'=>$y]);go('submitted');
+ $_SESSION['submission_receipt']=reference(['id'=>$id,'report_year'=>$y]);hr_notice_finish_submission($id);
 }
 // All authorized HR processing/approval roles can perform the single-step release.
 // Hold the employee and request locks until SMTP accepts or fails; completed requests

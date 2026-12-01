@@ -85,13 +85,13 @@ function hr_push_authorization(array $key,string $origin,string $subject,?int $n
  if(!openssl_sign($token,$sig,$key['private'],OPENSSL_ALGO_SHA256))throw new RuntimeException('Push signing failed');
  return 'vapid t='.$token.'.'.hr_push_b64(hr_push_raw_signature($sig)).', k='.$key['public'];
 }
-function hr_push_send(string $endpoint,array $key): int {
+function hr_push_send(string $endpoint,array $key,int $timeoutMs=6000): int {
  $origin=hr_push_endpoint($endpoint);if(!$origin)return 410;
  if(!function_exists('curl_init'))throw new RuntimeException('cURL required');
  $ch=curl_init($endpoint);
  // RFC 8030 / RFC 8292: payload-free wake-up message; the worker displays
  // a fixed generic notification. No employee info, no cookies, no HR data.
- curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>'',CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>3,CURLOPT_TIMEOUT=>6,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS,CURLOPT_HTTPHEADER=>['Authorization: '.hr_push_authorization($key,$origin,config()['base_url']),'TTL: 3600','Urgency: normal','Topic: myrecords-hr','Content-Length: 0','Content-Type:']]);
+ curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>'',CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT_MS=>min(3000,max(1,$timeoutMs)),CURLOPT_TIMEOUT_MS=>max(1,$timeoutMs),CURLOPT_NOSIGNAL=>true,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS,CURLOPT_HTTPHEADER=>['Authorization: '.hr_push_authorization($key,$origin,config()['base_url']),'TTL: 3600','Urgency: high','Topic: myrecords-hr','Content-Length: 0','Content-Type:']]);
  $body=curl_exec($ch);$code=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE);curl_close($ch);return $body===false?0:$code;
 }
 function hr_push_register(array $staff,string $endpoint): string {
@@ -149,32 +149,59 @@ function hr_notice_endpoint(): never {
  catch(Throwable $e){http_response_code(503);echo json(['status'=>'unavailable']);}
  exit;
 }
-function hr_push_run(?callable $transport=null): array {
+// Both entry points use the same nonblocking lock and persistent queue.
+// Only the cron invocation updates the scheduler heartbeat.
+function hr_push_run(?callable $transport=null,?int $requestId=null,int $budgetMs=43000): array {
+ if(db()->inTransaction())throw new LogicException('Push delivery must run after commit.');
  if(!hr_notice_ready())return ['status'=>'setup_required','accepted'=>0,'retry'=>0,'removed'=>0];
+ $cron=$requestId===null;
+ $deadline=microtime(true)+max(1,min(43000,$budgetMs))/1000;
  $lock='myrecords-hr-push-'.substr(hash('sha256',config()['db_name']),0,30);
  if((int)one('SELECT GET_LOCK(?,0) AS acquired',[$lock])['acquired']!==1)return ['status'=>'busy','accepted'=>0,'retry'=>0,'removed'=>0];
  $result=['status'=>'ok','accepted'=>0,'retry'=>0,'removed'=>0];
  try{
-  query("UPDATE hr_push_worker_state SET last_run_at=NOW(),last_status='running' WHERE id=1");
-  query('DELETE s FROM hr_push_subscriptions s JOIN staff h ON h.id=s.staff_id WHERE h.enabled=0 OR h.access_version<>s.access_version');
-  query('DELETE FROM hr_push_jobs WHERE created_at<DATE_SUB(NOW(),INTERVAL 24 HOUR) OR attempts>=5');
-  // No alert for a request already reviewed by that HR account or already resolved.
-  query("DELETE j FROM hr_push_jobs j JOIN hr_push_subscriptions s ON s.endpoint_hash=j.endpoint_hash JOIN requests r ON r.id=j.request_id LEFT JOIN hr_notification_reads v ON v.staff_id=s.staff_id AND v.request_id=j.request_id WHERE v.request_id IS NOT NULL OR r.status IN ('completed','rejected','cancelled')");
-  $key=hr_push_key(false);if(!$key){query("UPDATE hr_push_worker_state SET last_success_at=NOW(),last_status='ok',last_accepted=0,last_retry=0 WHERE id=1");return $result;}
-  $jobs=all('SELECT endpoint_hash,request_id FROM hr_push_jobs WHERE next_attempt_at<=NOW() ORDER BY next_attempt_at,request_id LIMIT 12');
-  $deadline=microtime(true)+43;
-  foreach($jobs as $j){
-   if(microtime(true)>$deadline)break;
-   // Recheck authorization and job existence immediately before transport.
-   $row=one("SELECT s.endpoint,j.attempts FROM hr_push_jobs j JOIN hr_push_subscriptions s ON s.endpoint_hash=j.endpoint_hash JOIN staff h ON h.id=s.staff_id AND h.enabled=1 AND h.access_version=s.access_version JOIN requests r ON r.id=j.request_id LEFT JOIN hr_notification_reads v ON v.staff_id=s.staff_id AND v.request_id=j.request_id WHERE j.endpoint_hash=? AND j.request_id=? AND v.request_id IS NULL AND r.status NOT IN ('completed','rejected','cancelled')",[$j['endpoint_hash'],$j['request_id']]);
+  if($cron){
+   query("UPDATE hr_push_worker_state SET last_run_at=NOW(),last_status='running' WHERE id=1");
+   query('DELETE s FROM hr_push_subscriptions s JOIN staff h ON h.id=s.staff_id WHERE h.enabled=0 OR h.access_version<>s.access_version');
+   query('DELETE FROM hr_push_jobs WHERE created_at<DATE_SUB(NOW(),INTERVAL 24 HOUR) OR attempts>=5');
+   query("DELETE j FROM hr_push_jobs j JOIN hr_push_subscriptions s ON s.endpoint_hash=j.endpoint_hash JOIN requests r ON r.id=j.request_id LEFT JOIN hr_notification_reads v ON v.staff_id=s.staff_id AND v.request_id=j.request_id WHERE v.request_id IS NOT NULL OR r.status IN ('completed','rejected','cancelled')");
+  }
+  $jobs=all('SELECT endpoint_hash,request_id FROM hr_push_jobs WHERE next_attempt_at<=NOW() AND attempts<5 AND created_at>=DATE_SUB(NOW(),INTERVAL 24 HOUR)'.($cron?'':' AND request_id=?').' ORDER BY next_attempt_at,request_id,endpoint_hash LIMIT 12',$cron?[]:[$requestId]);
+  $key=$jobs?hr_push_key(false):null;
+  if($key)foreach($jobs as $j){
+   $remaining=(int)floor(($deadline-microtime(true))*1000);
+   if($remaining<100)break;
+   // Recheck authorization, status, due time, and read state before each send.
+   $row=one("SELECT s.endpoint,j.attempts FROM hr_push_jobs j JOIN hr_push_subscriptions s ON s.endpoint_hash=j.endpoint_hash JOIN staff h ON h.id=s.staff_id AND h.enabled=1 AND h.access_version=s.access_version JOIN requests r ON r.id=j.request_id LEFT JOIN hr_notification_reads v ON v.staff_id=s.staff_id AND v.request_id=j.request_id WHERE j.endpoint_hash=? AND j.request_id=? AND j.next_attempt_at<=NOW() AND j.attempts<5 AND j.created_at>=DATE_SUB(NOW(),INTERVAL 24 HOUR) AND v.request_id IS NULL AND r.status NOT IN ('completed','rejected','cancelled')",[$j['endpoint_hash'],$j['request_id']]);
    if(!$row)continue;
-   try{$code=$transport?(int)$transport($row['endpoint'],$key):hr_push_send($row['endpoint'],$key);}catch(Throwable $e){$code=0;}
+   $remaining=(int)floor(($deadline-microtime(true))*1000);
+   if($remaining<100)break;
+   try{$code=$transport?(int)$transport($row['endpoint'],$key):hr_push_send($row['endpoint'],$key,min($cron?6000:2500,$remaining));}catch(Throwable $e){$code=0;}
    if($code===404||$code===410){query('DELETE FROM hr_push_subscriptions WHERE endpoint_hash=?',[$j['endpoint_hash']]);$result['removed']++;continue;}
    if($code>=200&&$code<300){query('DELETE FROM hr_push_jobs WHERE endpoint_hash=? AND request_id=?',[$j['endpoint_hash'],$j['request_id']]);$result['accepted']++;continue;}
-   query('UPDATE hr_push_jobs SET attempts=attempts+1,next_attempt_at=DATE_ADD(NOW(),INTERVAL 5 MINUTE) WHERE endpoint_hash=? AND request_id=?',[$j['endpoint_hash'],$j['request_id']]);$result['retry']++;
+   // Network/5xx retries can recover at the next cron tick; be conservative
+   // for provider throttling, authorization and other non-transient responses.
+   $attempts=(int)$row['attempts'];
+   $delay=($code===0||$code>=500)?min(300,30*(2**$attempts)):300;
+   query('UPDATE hr_push_jobs SET attempts=attempts+1,next_attempt_at=TIMESTAMPADD(SECOND,?,NOW()) WHERE endpoint_hash=? AND request_id=?',[$delay,$j['endpoint_hash'],$j['request_id']]);$result['retry']++;
   }
-  query("UPDATE hr_push_worker_state SET last_success_at=NOW(),last_status='ok',last_accepted=?,last_retry=? WHERE id=1",[$result['accepted'],$result['retry']]);
+  if($cron)query("UPDATE hr_push_worker_state SET last_success_at=NOW(),last_status='ok',last_accepted=?,last_retry=? WHERE id=1",[$result['accepted'],$result['retry']]);
   return $result;
- }catch(Throwable $e){try{query("UPDATE hr_push_worker_state SET last_status='error' WHERE id=1");}catch(Throwable $ignored){}throw $e;}
+ }catch(Throwable $e){if($cron)try{query("UPDATE hr_push_worker_state SET last_status='error' WHERE id=1");}catch(Throwable $ignored){}throw $e;}
  finally{one('SELECT RELEASE_LOCK(?) AS released',[$lock]);}
+}
+// The request and notification queue have already committed. Keep the receipt
+// successful even if push fails, the user closes the tab, or a cron run is busy.
+function hr_notice_finish_submission(int $id): never {
+ header('Location: '.route('submitted'),true,303);
+ if(session_status()===PHP_SESSION_ACTIVE)session_write_close();
+ ignore_user_abort(true);
+ $flushed=false;
+ try{
+  if(function_exists('litespeed_finish_request'))$flushed=litespeed_finish_request();
+  elseif(function_exists('fastcgi_finish_request'))$flushed=fastcgi_finish_request();
+ }catch(Throwable $ignored){}
+ try{hr_push_run(null,$id,$flushed?8000:2000);}
+ catch(Throwable $e){error_log('MyRecords: immediate HR push unavailable; scheduled retry retained');}
+ exit;
 }

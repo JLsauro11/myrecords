@@ -2,7 +2,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  const root=document.getElementById('hr-notifications');if(!root)return;
  const el=id=>document.getElementById(id),bell=el('hr-bell'),panel=el('hr-notification-panel'),badge=el('hr-unread'),list=el('hr-notification-list'),message=el('hr-notification-message'),readAll=el('hr-read-all'),toggle=el('hr-push-toggle'),pushState=el('hr-push-state'),toast=el('hr-notification-toast');
  const allFilter=el('hr-filter-all'),unreadFilter=el('hr-filter-unread'),feedNote=el('hr-feed-note');let feed=null,filter='all',renderedKey='';
- const url='/index.php?page=hr_notifications';let available=false,enabled=false,registration=null,subscription=null,busy=false,loading=false,baseline=null,toastTimer=null,deviceChecked=false,stopped=false;
+ const url='/index.php?page=hr_notifications';let available=false,enabled=false,registration=null,subscription=null,busy=false,loading=false,baseline=null,toastTimer=null,deviceChecked=false,stopped=false,nextPoll=0;
  const supported=window.isSecureContext&&'serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;
  async function api(op,params={}){
   const options={credentials:'same-origin',cache:'no-store'};
@@ -65,7 +65,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(!available){state='checking';title='Notifications unavailable';detail='Check the notification setup or sign in again.';}
   else if(!supported){state='blocked';title='Push is unavailable in this browser';detail='Use a regular supported browser profile over HTTPS.';}
   else if(denied){state='blocked';title='Blocked in browser settings';detail='Exit Incognito. In Chrome, open Site settings for MyRecords, set Notifications to Allow, then reload.';}
-  else if(enabled&&Notification.permission==='granted'){state='on';title='Enabled on this device';detail='Permission granted and device registered. Delivery depends on the scheduler and browser.';}
+  else if(enabled&&Notification.permission==='granted'){state='on';title='Enabled on this device';detail='Permission granted and device registered. New requests trigger push immediately; the scheduler handles retries.';}
   else if(enabled){state='blocked';title='Browser permission required';detail='Allow notifications in Site settings or disable this registration.';}
   if(busy){state='checking';title='Updating device';detail='Checking your browser push registration.';}
   el('hr-device-status').dataset.state=state;pushState.textContent=title;el('hr-push-detail').textContent=detail;
@@ -81,8 +81,8 @@ document.addEventListener('DOMContentLoaded',()=>{
  }
  async function refresh(){
   if(loading||stopped)return;loading=true;
-  try{const data=await api();available=true;render(data);await checkDevice();}
-  catch(e){available=false;feed=null;renderedKey='';el('hr-scheduler-state').textContent='Scheduler status unavailable';el('hr-scheduler-state').dataset.state='unknown';badge.hidden=true;el('hr-count-all').textContent='—';el('hr-count-unread').textContent='—';list.replaceChildren();readAll.disabled=true;feedNote.hidden=true;emptyState('Unable to load notifications',e.message||'Notifications unavailable.');}
+  try{const data=await api();available=true;nextPoll=0;render(data);await checkDevice();}
+  catch(e){available=false;nextPoll=Date.now()+15000;feed=null;renderedKey='';el('hr-scheduler-state').textContent='Scheduler status unavailable';el('hr-scheduler-state').dataset.state='unknown';badge.hidden=true;el('hr-count-all').textContent='—';el('hr-count-unread').textContent='—';list.replaceChildren();readAll.disabled=true;feedNote.hidden=true;emptyState('Unable to load notifications',e.message||'Notifications unavailable.');}
   finally{loading=false;pushUI();}
  }
  bell.addEventListener('click',()=>{panel.hidden=!panel.hidden;bell.setAttribute('aria-expanded',String(!panel.hidden));if(!panel.hidden)refresh();});
@@ -108,7 +108,7 @@ document.addEventListener('DOMContentLoaded',()=>{
    busy=false;pushUI();
   }catch(e){busy=false;pushUI();el('hr-device-status').dataset.state='blocked';pushState.textContent='Unable to update push';el('hr-push-detail').textContent=e.message||'Check browser permissions and try again.';}
  });
- refresh();setInterval(()=>{if(!document.hidden)refresh();},15000);
+ refresh();setInterval(()=>{if(!document.hidden&&Date.now()>=nextPoll)refresh();},3000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
  window.addEventListener('focus',()=>{deviceChecked=false;refresh();});
 });

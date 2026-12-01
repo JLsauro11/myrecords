@@ -1,11 +1,30 @@
 """Responsive and interaction checks for synthetic production-view renders."""
 import sys
+import base64
+from email import policy
+from email.parser import BytesParser
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 root = Path(sys.argv[1])
 screens = root / "screenshots"
 screens.mkdir(exist_ok=True)
+# Verify the actual multipart message and CID attachment, then render its HTML.
+mail = BytesParser(policy=policy.default).parsebytes((root / "email-fixture.eml").read_bytes())
+assert mail.get_content_type() == "multipart/alternative"
+plain = mail.get_body(preferencelist=("plain",))
+html = mail.get_body(preferencelist=("html",))
+assert plain and html
+assert "78.5%" in plain.get_content()
+related = list(mail.iter_parts())[1]
+assert related.get_content_type() == "multipart/related"
+logo_parts = [part for part in related.iter_parts() if part.get_content_type() == "image/png"]
+assert len(logo_parts) == 1 and logo_parts[0].get_content_disposition() == "inline"
+cid = logo_parts[0]["Content-ID"].strip("<>")
+assert ('cid:' + cid) in html.get_content()
+image = logo_parts[0].get_payload(decode=True)
+assert image.startswith(b"\x89PNG\r\n\x1a\n")
+(root / "email-preview.html").write_text(html.get_content().replace("cid:" + cid, "data:image/png;base64," + base64.b64encode(image).decode("ascii")), encoding="utf-8")
 base = "http://127.0.0.1:8792"
 names = ["dashboard", "sources", "quarterly", "employees", "sync", "profile",
          "requests", "settings", "staff", "staff-add", "connect", "links",
@@ -55,6 +74,10 @@ with sync_playwright() as p:
                 page.screenshot(path=str(screens / f"notifications-empty-{width}.png"))
                 page.keyboard.press("Escape")
                 assert not page.locator("#hr-notification-panel").is_visible()
+                # A new request must be discovered by the active-page poll without clicking or reloading.
+                fixture.insert(0, {"id":"124","reference":"MR-2026-000124","period":"Q3 2026","status":"Pending","created_at":"2026-12-01 12:01:00","unread":True})
+                page.get_by_role("button", name="Notifications (1 unread)", exact=True).wait_for(timeout=7000)
+                assert page.locator("#hr-notification-toast").is_visible()
             if name == "employee-portal":
                 assert page.locator("#hr-notifications").count() == 0
             if name == "quarterly":
@@ -138,7 +161,7 @@ with sync_playwright() as p:
         page.goto(f"{base}/email-preview.html", wait_until="networkidle")
         assert page.get_by_text("HR VERIFIED", exact=False).is_visible()
         assert page.get_by_text("78.5%", exact=True).is_visible()
-        assert page.locator('img[alt="RS8"]').evaluate("(e) => e.complete && e.naturalWidth > 0")
+        assert page.locator('img[alt="RS8"]').evaluate("(e) => e.complete && e.naturalWidth === 208 && e.naturalHeight === 63")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Email overflows on mobile"
         page.screenshot(path=str(screens / f"email-preview-{width}.png"), full_page=True)
         assert not errors, errors

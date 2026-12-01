@@ -39,7 +39,21 @@ foreach($parts as $part){
 $mime=records_email_mime($r,'test_boundary');check(str_contains($mime,'text/plain')&&str_contains($mime,'text/html'),'Multipart mail');
 check(str_contains($mime,'multipart/related')&&str_contains($mime,'Content-ID: <rs8-myrecords-logo@myrecords.local>'),'Embedded email logo');
 check(str_contains($parts['html'],'cid:rs8-myrecords-logo@myrecords.local')&&!str_contains($parts['html'],'src="http'),'No remote email images');
-check(str_starts_with(base64_decode(records_email_logo_b64(),true),"\x89PNG\r\n\x1a\n"),'Valid PNG signature');
+$png=base64_decode(records_email_logo_b64(),true);
+check(is_string($png)&&str_starts_with($png,"\x89PNG\r\n\x1a\n"),'Valid PNG signature');
+$offset=8;$idat='';$end=false;$dimensions=null;
+while($offset+12<=strlen($png)){
+ $len=unpack('N',substr($png,$offset,4))[1];
+ check($len<=strlen($png)-$offset-12,'Complete PNG chunk');
+ $chunk=substr($png,$offset+4,4+$len);$type=substr($chunk,0,4);$bytes=substr($chunk,4);
+ check(hash('crc32b',$chunk,true)===substr($png,$offset+8+$len,4),'Valid PNG chunk CRC: '.$type);
+ if($type==='IHDR')$dimensions=unpack('Nwidth/Nheight',substr($bytes,0,8));
+ if($type==='IDAT')$idat.=$bytes;
+ $offset+=12+$len;
+ if($type==='IEND'){$end=true;break;}
+}
+check($end&&$offset===strlen($png)&&$dimensions===['width'=>208,'height'=>63],'Complete embedded logo dimensions');
+check(is_string(zlib_decode($idat)),'Embedded PNG pixel stream decodes');
 check(str_contains($parts['html'],'VERIFIED VALUE')&&str_contains($parts['html'],'Confidential employee information'),'Premium email template sections');
 $bad=$r;$bad['snapshot']=json(['performance'=>80.8,'incentives'=>55]);expect_failure(fn()=>validated_snapshot($bad));
 $bad=$r;$bad['snapshot']=json(['performance'=>80.8,'absences'=>1.44,'minor'=>0]);expect_failure(fn()=>validated_snapshot($bad));
