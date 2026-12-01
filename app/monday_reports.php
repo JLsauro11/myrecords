@@ -15,7 +15,9 @@ function monday_report_config(int $y,int $q,bool $lock=false): ?array {
 }
 function monday_report_config_key(?array $source): string {
  if(!$source)return 'manual';
- return hash('sha256',json([(int)$source['report_year'],(int)$source['quarter'],$source['board_id'],$source['group_id'],$source['board_title'],$source['group_title'],decoded($source['column_map'])]));
+ $raw=decoded($source['column_map']);$map=[];
+ foreach(labels() as $k=>$label){$c=$raw[$k]??[];$map[$k]=['id'=>$c['id']??null,'title'=>$c['title']??null,'type'=>$c['type']??null];}
+ return hash('sha256',json([(int)$source['report_year'],(int)$source['quarter'],$source['board_id'],$source['group_id'],$source['board_title'],$source['group_title'],$map]));
 }
 function monday_report_metadata(string $board,?array $response=null): array {
  $board=monday_employee_id($board);
@@ -116,8 +118,7 @@ function monday_report_values(array $item,array $selected,array $map): array {
  }
  return $out;
 }
-function monday_report_read(array $cfg,array $employee,array $keys,?callable $api=null,?array $localNames=null): array {
- if(!$keys||count(array_unique($keys))!==count($keys)||array_diff($keys,array_keys(labels())))fail('Invalid requested incentive records.');
+function monday_report_list_items(array $cfg,?callable $api=null): array {
  $board=monday_employee_id($cfg['board_id']);$group=$cfg['group_id'];
  $api??=function(string $q):array{return monday_employee_graphql(monday_report_token(),$q);};
  // Metadata + names in one query. The group ID, column IDs and types are revalidated.
@@ -127,8 +128,16 @@ function monday_report_read(array $cfg,array $employee,array $keys,?callable $ap
  $g=$data['boards'][0]['selected'][0]??null;
  if(!is_array($g)||($g['id']??null)!==$group||!is_array($g['items_page']??null))fail('Mapped incentive group is unavailable.');
  $items=monday_report_collect_names($g['items_page'],$group,function(string $cursor)use($api,$namesFields){$r=$api('query { next_items_page(limit: 250, cursor: '.json($cursor).') { '.$namesFields.' } }');return $r['next_items_page']??null;});
- $localNames??=array_column(all('SELECT full_name FROM employees'),'full_name');
- $item=monday_report_choose_item($employee['full_name'],$localNames,$items);
+ return ['map'=>$map,'items'=>$items];
+}
+function monday_report_read(array $cfg,array $employee,array $keys,?callable $api=null,?array $identityLink=null): array {
+ if(!$keys||count(array_unique($keys))!==count($keys)||array_diff($keys,array_keys(labels())))fail('Invalid requested incentive records.');
+ $board=monday_employee_id($cfg['board_id']);$group=$cfg['group_id'];
+ $api??=function(string $q):array{return monday_employee_graphql(monday_report_token(),$q);};
+ $link=$identityLink??monday_report_confirmed_link($cfg,$employee);
+ monday_report_assert_link($cfg,$employee,$link);
+ $list=monday_report_list_items($cfg,$api);$map=$list['map'];
+ $item=monday_report_linked_item($link,$list['items']);
  $values=[];
  // Formula display_value supports at most five formula columns per API request.
  // Chunk the requested columns regardless of type; at most two item queries for six fields.
@@ -139,7 +148,7 @@ function monday_report_read(array $cfg,array $employee,array $keys,?callable $ap
   if(!is_array($v)||(string)($v['id']??'')!==$item['id']||($v['name']??null)!==$item['name']||(string)($v['board']['id']??'')!==$board||($v['group']['id']??null)!==$group||!array_key_exists('parent_item',$v)||$v['parent_item']!==null)fail('Matched employee item changed while loading. Refresh and verify again.');
   $values+=monday_report_values($v,$chunk,$map);
  }
- return ['item_id'=>$item['id'],'item_name'=>$item['name'],'values'=>$values,'source_key'=>monday_report_config_key($cfg)];
+ return ['item_id'=>$item['id'],'item_name'=>$item['name'],'values'=>$values,'source_key'=>monday_report_config_key($cfg),'link_key'=>monday_report_link_key($link)];
 }
 function monday_report_preview_key(array $r,array $employee,array $report): string {
  return hash('sha256',json([(int)$r['id'],(int)$r['employee_id'],(int)$r['report_year'],(int)$r['quarter'],$employee['full_name'],$employee['email'],(int)$employee['access_version'],decoded($r['requested']),$report]));
@@ -163,6 +172,8 @@ function monday_report_release_values(array $prepared,array $r,array $e): array 
  if(!$cfg)return values_input(decoded($r['requested']),true);
  $report=$prepared['report'];
  if(!is_array($report)||!hash_equals($prepared['preview_key'],monday_report_preview_key($r,$e,$report)))fail('Request or employee changed. Reopen and verify the request.');
+ $link=monday_report_confirmed_link($cfg,$e,true);
+ if(!hash_equals(monday_report_link_key($link),(string)($report['link_key']??'')))fail('Employee incentive mapping changed. Reopen and verify the request.');
  return $report['values'];
 }
 function monday_report_discover(): never {
@@ -192,12 +203,15 @@ function monday_report_save(): never {
    $other=one('SELECT report_year,quarter FROM monday_report_sources WHERE board_id=? AND group_id=? FOR UPDATE',[$meta['board'],$group]);
    if($other&&((int)$other['report_year']!==$y||(int)$other['quarter']!==$q))fail('This board group is already mapped to another reporting period.');
    // UPDATE or INSERT explicitly; never overwrite a different period via a unique-key upsert.
+   $old=monday_report_config($y,$q,true);
+   $new=['report_year'=>$y,'quarter'=>$q,'board_id'=>$meta['board'],'group_id'=>$group,'board_title'=>$meta['title'],'group_title'=>$meta['groups'][$group],'column_map'=>json($map)];
+   if(monday_report_config_key($old)!==monday_report_config_key($new))query('UPDATE periods SET is_open=0 WHERE report_year=? AND quarter=?',[$y,$q]);
    $args=[$meta['board'],$group,$meta['title'],$meta['groups'][$group],json($map),$u['id']];
    if(monday_report_config($y,$q,true))query('UPDATE monday_report_sources SET board_id=?,group_id=?,board_title=?,group_title=?,column_map=?,updated_by=? WHERE report_year=? AND quarter=?',[...$args,$y,$q]);
    else query('INSERT INTO monday_report_sources(board_id,group_id,board_title,group_title,column_map,updated_by,report_year,quarter) VALUES(?,?,?,?,?,?,?,?)',[...$args,$y,$q]);
    audit('monday_report_source_saved',null,null,['year'=>$y,'quarter'=>$q,'board_id'=>$meta['board'],'group_id'=>$group,'column_ids'=>array_column($map,'id')]);
   });
-  unset($_SESSION['monday_report_discovery']);flash('Incentive source mapped. HR requests will use current Monday values for this period.');
+  unset($_SESSION['monday_report_discovery']);flash('Incentive source mapped. Verify employee links, then open the period in System Settings. Changed mappings close the period until reviewed.');
  }catch(DomainException $e){flash($e->getMessage(),'error');}
  go('report_sources');
 }
@@ -207,8 +221,12 @@ function monday_report_source_panel(array $u): void {
  echo '</div>';
  try{$rows=all('SELECT p.report_year,p.quarter,s.board_title,s.group_title FROM periods p LEFT JOIN monday_report_sources s ON s.report_year=p.report_year AND s.quarter=p.quarter ORDER BY p.report_year DESC,p.quarter DESC');}
  catch(PDOException $e){if($e->getCode()!=='42S02')throw $e;echo '<div class="notice">Run database/upgrade-1.4.0.sql in the existing database.</div></section>';return;}
- echo '<div class="table-wrap"><table><thead><tr><th>Period</th><th>Source</th><th>Group</th></tr></thead><tbody>';
- foreach($rows as $r)echo '<tr><td>'.h(period_text($r)).'</td><td>'.h($r['board_title']??'Not mapped (manual records)').'</td><td>'.h($r['group_title']??'—').'</td></tr>';
+ echo '<div class="table-wrap"><table><thead><tr><th>Period</th><th>Source</th><th>Group</th><th>Identity mapping</th></tr></thead><tbody>';
+ foreach($rows as $r){$p=['year'=>$r['report_year'],'quarter'=>$r['quarter']];echo '<tr><td><strong>'.h(period_text($r)).'</strong></td><td>'.h($r['board_title']??'Not mapped').'</td><td>'.h($r['group_title']??'—').'</td><td>';
+ if($r['board_title']!==null){$cfg=monday_report_config((int)$r['report_year'],(int)$r['quarter']);try{$n=monday_report_link_count($cfg);echo '<span class="pill '.($n?'state-completed':'state-pending').'">'.h($n).' verified</span> ';if($u['role']==='admin')echo link_to('report_links','Review employee links',$p,'secondary');}catch(DomainException $e){echo h($e->getMessage());}}
+ else echo '<span class="pill state-pending">Not configured</span>';
+ echo '</td></tr>';}
+
  echo '</tbody></table></div></section>';
 }
 function view_monday_report_sources(array $u): void {

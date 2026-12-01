@@ -46,13 +46,14 @@ function save_employee(): never {
  flash('Employee saved.');go('employees');
 }
 function submit_request(): never {
- $u=require_identity('employee');[$y,$q]=period_input();$keys=requested_fields();
+ $u=require_identity('employee');[$y,$q]=monday_report_request_period_input();$keys=requested_fields();
  if(($_POST['consent']??'')!=='yes')fail('Confirm the privacy notice before submitting.');
  $hash=hash('sha256',json($keys));
  $id=transactional(function()use($u,$y,$q,$keys,$hash){
   $e=one('SELECT * FROM employees WHERE id=? FOR UPDATE',[$u['id']]);
   if(!$e||!active_employee($e)||$e['email']!==$u['email']||(int)$e['access_version']!==(int)$u['access_version'])fail('Your account has changed. Sign in again.');
   if(!one('SELECT 1 FROM periods WHERE report_year=? AND quarter=? AND is_open=1 FOR UPDATE',[$y,$q]))fail('This reporting period is not available.');
+  $cfg=monday_report_config($y,$q,true);if(!$cfg)fail('This reporting period is not connected to Monday.');monday_report_confirmed_link($cfg,$e,true);
   if(one("SELECT id FROM requests WHERE employee_id=? AND report_year=? AND quarter=? AND request_hash=? AND status IN ('pending','processing','for_approval','email_failed')",[$u['id'],$y,$q,$hash]))fail('An identical request is already being processed. Contact HR if you need an update.');
   query('INSERT INTO requests(employee_id,report_year,quarter,requested,request_hash,submitted_email,consent_version) VALUES(?,?,?,?,?,?,?)',[$u['id'],$y,$q,json($keys),$hash,$e['email'],'1.1']);
   $id=(int)db()->lastInsertId();audit('request_submitted',(int)$u['id'],$id);return $id;
@@ -139,7 +140,10 @@ function save_quarterly(): never {
 }
 function save_period(): never {
  require_identity('staff',['admin']);[$y,$q]=period_input();$open=isset($_POST['is_open'])?1:0;
- transactional(function()use($y,$q,$open){query('INSERT INTO periods(report_year,quarter,is_open) VALUES(?,?,?) ON DUPLICATE KEY UPDATE is_open=VALUES(is_open)',[$y,$q,$open]);audit('period_updated',null,null,['year'=>$y,'quarter'=>$q,'open'=>$open]);});
+ transactional(function()use($y,$q,$open){
+  if($open){if(!one('SELECT 1 FROM periods WHERE report_year=? AND quarter=? FOR UPDATE',[$y,$q]))fail('Create the period closed first, then configure its source.');monday_report_require_open_source($y,$q);}
+  query('INSERT INTO periods(report_year,quarter,is_open) VALUES(?,?,?) ON DUPLICATE KEY UPDATE is_open=VALUES(is_open)',[$y,$q,$open]);audit('period_updated',null,null,['year'=>$y,'quarter'=>$q,'open'=>$open]);
+ });
  flash('Reporting period saved.');go('settings');
 }
 function save_staff(): never {
@@ -181,6 +185,7 @@ function handle_post(): never {
  case 'return':case 'reject':case 'cancel':change_request($act);
  case 'monday_report_discover':monday_report_discover();
  case 'monday_report_save':monday_report_save();
+ case 'monday_report_link_save':monday_report_link_save();
  case 'quarterly_save':save_quarterly();
  case 'period_save':save_period();
  case 'staff_save':save_staff();

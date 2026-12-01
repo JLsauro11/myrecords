@@ -1,5 +1,35 @@
 'use strict';
 document.addEventListener('DOMContentLoaded',()=>{
+ const side=document.querySelector('.sidebar'),nav=document.getElementById('hr-nav'),toggle=document.querySelector('.nav-toggle');
+ if(side&&nav&&toggle){side.dataset.navReady='true';toggle.addEventListener('click',()=>{const open=nav.classList.toggle('nav-open');toggle.setAttribute('aria-expanded',String(open));});}
+ const monitor=document.getElementById('sync-monitor');
+ if(monitor){
+  let loading=false,expired=false;
+  const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v;};
+  const status=(id,v)=>{const el=document.getElementById(id);if(el){el.textContent=v;el.hidden=!v;}};
+  async function refreshSync(){
+   if(loading||expired||document.hidden)return;loading=true;
+   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8000);
+   try{
+    const res=await fetch('/index.php?page=sync_status',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'},signal:controller.signal});
+    if(res.status===403)expired=true;
+    if(!res.ok)throw Error('status unavailable');
+    const d=await res.json();
+    if(!['healthy','delayed','offline','not_detected'].includes(d.health))throw Error('invalid status');
+    monitor.dataset.health=d.health;
+    set('sync-mode-label',d.mode);set('sync-health-label',d.scheduler);set('sync-last-success',d.last_success);set('sync-last-attempt',d.last_attempt);set('sync-heartbeat',d.heartbeat);set('sync-result',d.result);
+    status('sync-monitor-message',d.message);status('sync-monitor-error',d.error);
+   }catch(e){monitor.dataset.health='not_detected';set('sync-health-label','Status unavailable');status('sync-monitor-message',expired?'Session expired. Sign in again.':'Unable to refresh scheduler status. Reload the page to retry.');}
+   finally{clearTimeout(timeout);loading=false;}
+  }
+  setInterval(refreshSync,30000);document.addEventListener('visibilitychange',refreshSync);
+ }
+ for(const selectAll of document.querySelectorAll('[data-link-select-all]')){
+  const boxes=[...selectAll.form.querySelectorAll('input[name="pair_ids[]"]')];
+  const update=()=>{selectAll.checked=boxes.length>0&&boxes.every(x=>x.checked);selectAll.indeterminate=boxes.some(x=>x.checked)&&!selectAll.checked;};
+  selectAll.addEventListener('change',()=>{boxes.forEach(x=>x.checked=selectAll.checked);update();});
+  boxes.forEach(x=>x.addEventListener('change',update));update();
+ }
  const master=document.getElementById('select-all');
  const records=[...document.querySelectorAll('input[name="records[]"]')];
  if(master){const refresh=()=>{master.checked=records.length>0&&records.every(x=>x.checked);master.indeterminate=records.some(x=>x.checked)&&!master.checked;};master.addEventListener('change',()=>records.forEach(x=>x.checked=master.checked));records.forEach(x=>x.addEventListener('change',refresh));refresh();}

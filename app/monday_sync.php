@@ -71,30 +71,54 @@ function monday_sync_time(mixed $value): string {
  if(!is_string($value)||$value==='')return 'Not yet';
  $t=strtotime($value);return $t===false?'Not yet':date('M j, Y g:i A',$t).' PHT';
 }
-function monday_sync_cron_active(mixed $value,int $now): bool {
- if(!is_string($value)||$value==='')return false;$t=strtotime($value);
- return $t!==false&&$t<=$now&&$now-$t<=900;
+function monday_sync_health(mixed $value,int $now): string {
+ if(!is_string($value)||$value==='')return 'not_detected';
+ $t=strtotime($value);if($t===false||$t>$now+15)return 'not_detected';
+ $age=max(0,$now-$t);
+ return $age<=180?'healthy':($age<600?'delayed':'offline');
+}
+function monday_sync_cron_active(mixed $value,int $now): bool {return monday_sync_health($value,$now)==='healthy';}
+function monday_sync_status_data(array $s,int $now): array {
+ $auto=(bool)$s['auto_enabled'];$health=monday_sync_health($s['last_cron_at'],$now);
+ $labels=['healthy'=>'Scheduler active','delayed'=>'Scheduler delayed','offline'=>'Scheduler not responding','not_detected'=>'Scheduler not detected'];
+ $successHealth=monday_sync_health($s['last_success_at'],$now);
+ $message='';
+ if($auto&&$health!=='healthy')$message='Scheduled heartbeat is missing or delayed. Check the one-minute Hostinger cron job. Sync Now remains available.';
+ elseif($auto&&$successHealth!=='healthy')$message='Scheduler is active, but no recent successful sync was recorded. Check Monday API and the last attempt.';
+ elseif(!$auto)$message='Manual mode: scheduled runs do not call Monday. Sync Now fetches current data.';
+ $c=$s['summary_json']?decoded($s['summary_json']):[];
+ $r=$c['results']??[];
+ return ['mode'=>$auto?'Auto Sync':'Manual Sync','health'=>$health,'scheduler'=>$labels[$health],'last_success'=>monday_sync_time($s['last_success_at']),'last_attempt'=>monday_sync_time($s['last_attempt_at']),'heartbeat'=>monday_sync_time($s['last_cron_at']),'status'=>$s['last_status'],'message'=>$message,'error'=>$s['last_status']==='failed'?($s['last_error']??'Last sync failed.'):'','result'=>$c?'Last successful result: '.($c['count']??0).' source employees · '.($r['create']??0).' added · '.($r['update']??0).' updated · '.($r['email_changed']??0).' email changes · '.($r['review']??0).' need review':'No successful sync recorded.'];
+}
+function monday_sync_status_endpoint(): never {
+ header('Content-Type: application/json; charset=UTF-8');header('Cache-Control: no-store');
+ if($_SERVER['REQUEST_METHOD']!=='GET'){http_response_code(405);echo json(['status'=>'unavailable']);exit;}
+ try{
+  $last=$_SESSION['identity']['last']??null;require_identity('staff',['admin']);
+  if(is_int($last))$_SESSION['identity']['last']=$last;
+  $s=monday_sync_state(false);if(!$s)fail('Setup required.');
+  echo json(monday_sync_status_data($s,time()));
+ }catch(DomainException $e){http_response_code(403);echo json(['status'=>'unavailable']);}
+ catch(Throwable $e){http_response_code(503);echo json(['status'=>'unavailable']);}
+ exit;
 }
 function monday_sync_panel(bool $settings=false): void {
  $s=monday_sync_state(false);
  echo '<section class="card sync-card"><div class="between"><div><h2>Monday.com Employee Sync</h2><p class="muted">Employee name, designation, department and registered email.</p></div>';
  if(!$s){echo '<span class="pill">Setup required</span></div><div class="notice">Run database/upgrade-1.3.0.sql in the existing MyRecords database to enable Auto Sync and Sync Now.</div></section>';return;}
- $auto=(bool)$s['auto_enabled'];$heartbeat=monday_sync_cron_active($s['last_cron_at'],time());
- echo '<span class="pill '.($auto&&$heartbeat?'state-completed':'').'">'.($auto?($heartbeat?'Auto Sync on':'Auto Sync &middot; scheduler not detected'):'Manual Sync').'</span></div>';
- echo '<div class="sync-meta"><div><small>Last successful sync</small><strong>'.h(monday_sync_time($s['last_success_at'])).'</strong></div><div><small>Last attempt</small><strong>'.h(monday_sync_time($s['last_attempt_at'])).'</strong></div><div><small>Scheduler heartbeat</small><strong>'.h(monday_sync_time($s['last_cron_at'])).'</strong></div></div>';
- if($s['last_status']==='failed')echo '<div class="notice error">'.h($s['last_error']??'Last sync failed.').'</div>';
- elseif($s['last_status']==='running')echo '<div class="notice">Last attempt is marked running. If no new heartbeat appears, check the server scheduler.</div>';
- if($s['summary_json']){
-  $summary=decoded($s['summary_json']);$c=$summary['results']??[];
-  echo '<p class="muted sync-result">Last successful result: '.h($summary['count']??0).' source employees &middot; '.h($c['create']??0).' added &middot; '.h($c['update']??0).' updated &middot; '.h($c['email_changed']??0).' email changes &middot; '.h($c['review']??0).' need review</p>';
- }
- if($auto&&!$heartbeat)echo '<p class="muted">Configure the Hostinger PHP cron job to run app/cron_monday_employees.php every minute. Sync Now remains available.</p>';
+ $auto=(bool)$s['auto_enabled'];$d=monday_sync_status_data($s,time());
+ echo '<span class="pill" id="sync-mode-label">'.h($d['mode']).'</span></div>';
+ echo '<div id="sync-monitor" data-health="'.h($d['health']).'"><div class="sync-health"><span class="health-dot"></span><strong id="sync-health-label">'.h($d['scheduler']).'</strong></div>';
+ echo '<div class="sync-meta"><div><small>Last successful sync</small><strong id="sync-last-success">'.h($d['last_success']).'</strong></div><div><small>Last attempt</small><strong id="sync-last-attempt">'.h($d['last_attempt']).'</strong></div><div><small>Scheduler heartbeat</small><strong id="sync-heartbeat">'.h($d['heartbeat']).'</strong></div></div>';
+ echo '<p id="sync-monitor-message" class="muted"'.($d['message']===''?' hidden':'').'>'.h($d['message']).'</p>';
+ echo '<div id="sync-monitor-error" role="status" class="notice error"'.($d['error']===''?' hidden':'').'>'.h($d['error']).'</div>';
+ echo '<p id="sync-result" class="muted sync-result">'.h($d['result']).'</p></div>';
  echo '<div class="sync-actions">';
  begin_form('monday_sync_now');end_form('Sync Now');
  if(!$settings)echo link_to('employee_sync','Sync Settings / Preview',[],'secondary');
  echo '</div>';
  if($settings){
-  echo '<hr><p class="muted">Auto Sync requires a server cron job. Changing a linked employee email in Monday updates the registered address, clears the old Google binding and requires new verification of pending requests. Only authorized HR staff should edit the source email.</p>';
+  echo '<hr><p class="muted">Auto Sync requires a server cron job. Changing a linked employee email in Monday updates the registered address, clears the old Google binding and requires new verification of pending requests. Restrict Monday email-column edit permissions to authorized HR staff; verify mailbox ownership before changes. This portal cannot change Monday board permissions.</p>';
   begin_form('monday_sync_set_mode','filters');select_field('sync_mode','Sync mode',['manual'=>'Manual Sync','automatic'=>'Auto Sync (every 1 minute)'],$auto?'automatic':'manual',true);end_form('Save mode','secondary');
  }
  echo '</section>';

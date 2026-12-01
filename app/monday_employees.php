@@ -35,9 +35,8 @@ function monday_employee_id(mixed $v): string {
  if(!is_string($v)&&!is_int($v))fail('Invalid Monday item identifier.');
  $v=(string)$v;if(!preg_match('/^[1-9][0-9]{0,19}$/D',$v))fail('Invalid Monday item identifier.');return $v;
 }
-function monday_employee_source(array $c): array {
- $s=monday_employee_settings($c);$board=$s['board'];$token=$s['token'];
- $meta=monday_employee_graphql($token,'query { boards(ids: ['.json($board).']) { id name groups { id title } columns { id title type } } }');
+function monday_employee_metadata(array $s,array $meta): array {
+ $board=$s['board'];
  $b=$meta['boards'][0]??null;
  if(!is_array($b)||(string)($b['id']??'')!==$board||!is_array($b['groups']??null)||!is_array($b['columns']??null))fail('Employee masterlist board not found or not accessible.');
  $g=monday_employee_unique($b['groups'],'title',$s['group']);$group=$g['id']??null;
@@ -50,9 +49,57 @@ function monday_employee_source(array $c): array {
   if(!in_array(strtolower($col['type']),$allowed,true))fail('Unsupported column type for '.$title.'.');
   $cols[$key]=$col['id'];$types[$key]=strtolower($col['type']);
  }
- $fields='cursor items { id name group { id } parent_item { id } column_values(ids: '.json(array_values($cols)).') { id text ... on EmailValue { email } } }';
- $first=monday_employee_graphql($token,'query { boards(ids: ['.json($board).']) { id groups(ids: ['.json($group).']) { id items_page(limit: 250) { '.$fields.' } } } }');
- $gb=$first['boards'][0]??null;$gg=$gb['groups'][0]??null;
+ return ['group'=>$group,'cols'=>$cols,'types'=>$types];
+}
+function monday_employee_cache_key(array $s): string {return hash('sha256',json([$s['board'],$s['group']]));}
+function monday_employee_cache_get(string $key): ?array {
+ try{$r=one('SELECT metadata_json FROM monday_employee_metadata_cache WHERE cache_key=?',[$key]);return $r?decoded($r['metadata_json']):null;}
+ catch(PDOException $e){if($e->getCode()==='42S02')return null;throw $e;}
+}
+function monday_employee_cache_put(string $key,?array $meta): void {
+ try{
+  if($meta===null)query('DELETE FROM monday_employee_metadata_cache WHERE cache_key=?',[$key]);
+  else query('INSERT INTO monday_employee_metadata_cache(cache_key,metadata_json) VALUES(?,?) ON DUPLICATE KEY UPDATE metadata_json=VALUES(metadata_json)',[$key,json($meta)]);
+ }catch(PDOException $e){if($e->getCode()!=='42S02')error_log('MyRecords: employee metadata cache unavailable');}
+}
+function monday_employee_cached_valid(?array $cached): bool {
+ if(!is_array($cached)||!is_string($cached['group']??null)||!is_array($cached['cols']??null)||!is_array($cached['types']??null))return false;
+ foreach(['position','department','email'] as $k)if(!is_string($cached['cols'][$k]??null)||$cached['cols'][$k]===''||!is_string($cached['types'][$k]??null))return false;
+ return count(array_unique(array_values($cached['cols'])))===3&&count($cached['cols'])===3;
+}
+function monday_employee_fields(array $cols): string {
+ return 'cursor items { id name group { id } parent_item { id } column_values(ids: '.json(array_values($cols)).') { id text ... on EmailValue { email } } }';
+}
+function monday_employee_source(array $c,?callable $api=null,?array $cached=null,?callable $cacheWrite=null): array {
+ $s=monday_employee_settings($c);$board=$s['board'];$key=monday_employee_cache_key($s);
+ // Tests inject a transport/cache; production uses the shared metadata-only database cache.
+ if($api===null){
+  $api=fn(string $q):array=>monday_employee_graphql($s['token'],$q);
+  $cached=monday_employee_cache_get($key);
+  $cacheWrite=fn(?array $v)=>monday_employee_cache_put($key,$v);
+ }
+ $cacheWrite??=static function(?array $v):void{};
+ $metadata='id name groups { id title } columns { id title type }';
+ $first=null;$current=null;
+ if(monday_employee_cached_valid($cached)){
+  try{
+   $fields=monday_employee_fields($cached['cols']);
+   $first=$api('query { boards(ids: ['.json($board).']) { '.$metadata.' selected: groups(ids: ['.json($cached['group']).']) { id items_page(limit: 250) { '.$fields.' } } } }');
+   $current=monday_employee_metadata($s,$first);
+  }catch(Throwable $e){
+   // Clear stale metadata; do not retry a provider/network/rate-limit failure in this run.
+   $cacheWrite(null);throw $e;
+  }
+  if($current!=$cached){$cacheWrite(null);$first=null;}
+ }
+ if($first===null){
+  $current??=monday_employee_metadata($s,$api('query { boards(ids: ['.json($board).']) { '.$metadata.' } }'));
+  $fields=monday_employee_fields($current['cols']);
+  $first=$api('query { boards(ids: ['.json($board).']) { id selected: groups(ids: ['.json($current['group']).']) { id items_page(limit: 250) { '.$fields.' } } } }');
+ }
+ $group=$current['group'];$cols=$current['cols'];$types=$current['types'];
+ $fields=monday_employee_fields($cols);
+ $gb=$first['boards'][0]??null;$gg=$gb['selected'][0]??null;
  if(!is_array($gb)||(string)($gb['id']??'')!==$board||!is_array($gg)||($gg['id']??null)!==$group)fail('Monday masterlist group is not accessible.');
  $page=$gg['items_page']??null;$rows=[];$seen=[];$cursors=[];
  for($p=0;$p<12;$p++){
@@ -82,11 +129,12 @@ function monday_employee_source(array $c): array {
   if($cursor===null||$cursor===''){
    if(!$rows)fail('The Monday masterlist is empty. No changes were saved.');
    usort($rows,fn($a,$b)=>strcmp($a['item_id'],$b['item_id']));
+   $cacheWrite($current);
    return ['board'=>$board,'group'=>$group,'group_title'=>$s['group'],'rows'=>$rows,'domains'=>$s['domains']];
   }
   if(!is_string($cursor)||isset($cursors[$cursor]))fail('Invalid Monday pagination cursor.');
   $cursors[$cursor]=true;
-  $next=monday_employee_graphql($token,'query { next_items_page(limit: 250, cursor: '.json($cursor).') { '.$fields.' } }');
+  $next=$api('query { next_items_page(limit: 250, cursor: '.json($cursor).') { '.$fields.' } }');
   $page=$next['next_items_page']??null;
  }
  fail('Monday pagination did not finish. No changes were saved.');

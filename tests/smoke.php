@@ -8,6 +8,7 @@ require dirname(__DIR__).'/app/email_usage.php';
 require dirname(__DIR__).'/app/monday_employees.php';
 require dirname(__DIR__).'/app/monday_sync.php';
 require dirname(__DIR__).'/app/monday_reports.php';
+require dirname(__DIR__).'/app/monday_report_links.php';
 require dirname(__DIR__).'/app/actions.php';
 require dirname(__DIR__).'/app/deletion.php';
 function check(bool $ok,string $message): void {if(!$ok)throw new RuntimeException($message);}
@@ -90,7 +91,8 @@ $otherIdentity=$changed;$otherIdentity['rows'][0]['full_name']='DIFFERENT PERSON
 check(monday_employee_plan($otherIdentity,$local,$link)[0]['action']==='review','Simultaneous substantive name and email changes require review');
 $existingEmail=$source;$existingEmail['rows'][0]['email']='local@gmail.com';
 check(monday_employee_plan($existingEmail,$local,$link)[0]['action']==='review','Email owned by another employee blocked');
-check(monday_sync_cron_active('2026-12-01 10:00:00',strtotime('2026-12-01 10:05:00'))&&!monday_sync_cron_active(null,time())&&!monday_sync_cron_active('2026-12-01 10:00:00',strtotime('2026-12-01 10:20:00')),'Cron heartbeat state');
+$now=strtotime('2026-12-01 10:00:00');
+check(monday_sync_health('2026-12-01 09:57:00',$now)==='healthy'&&monday_sync_health('2026-12-01 09:56:59',$now)==='delayed'&&monday_sync_health('2026-12-01 09:50:00',$now)==='offline'&&monday_sync_health(null,$now)==='not_detected','Scheduler health thresholds');
 $conflict=$source;$conflict['rows'][0]['full_name']='DIFFERENT PERSON';
 check(monday_employee_plan($conflict,$local,[])[0]['action']==='review','No email-only identity match');
 $dupe=$source;$dupe['rows'][1]['email']='jane@gmail.com';
@@ -153,12 +155,43 @@ $api=function(string $q)use(&$apiCalls,$meta,$map,$raw){
  check(count($vals)<=5,'Formula column query capped at five');
  return ['items'=>[['id'=>'10','name'=>'DOE, JANE','board'=>['id'=>'100'],'group'=>['id'=>'group'],'parent_item'=>null,'column_values'=>$vals]]];
 };
-$report=monday_report_read($cfg,['full_name'=>'Jane Doe'],array_keys(labels()),$api,['Jane Doe']);
+$fixtureEmployee=['id'=>9,'full_name'=>'Jane Doe'];$fixtureLink=['employee_id'=>9,'source_key'=>monday_report_config_key($cfg),'item_id'=>'10','employee_name'=>'Jane Doe','source_name'=>'DOE, JANE'];
+$report=monday_report_read($cfg,$fixtureEmployee,array_keys(labels()),$api,$fixtureLink);
 check($apiCalls===3&&$report['values']===['performance'=>100,'absences'=>4.44,'tardiness'=>60,'minor'=>0,'serious'=>1,'incentives'=>75],'On-demand read, formula split, all six verified');
-$apiCalls=0;$report=monday_report_read($cfg,['full_name'=>'Jane Doe'],['absences'],$api,['Jane Doe']);
+$apiCalls=0;$report=monday_report_read($cfg,$fixtureEmployee,['absences'],$api,$fixtureLink);
 check($apiCalls===2&&$report['values']===['absences'=>4.44],'Only requested values fetched');
 $req=['id'=>1,'employee_id'=>9,'report_year'=>2026,'quarter'=>3,'requested'=>json(['absences'])];$emp=['full_name'=>'Jane Doe','email'=>'fixture@gmail.com','access_version'=>1];
 $hash=monday_report_preview_key($req,$emp,$report);$changedReport=$report;$changedReport['values']['absences']=5;
 check($hash!==monday_report_preview_key($req,$emp,$changedReport),'Changed Monday value invalidates preview');
 $emp['access_version']=2;check($hash!==monday_report_preview_key($req,$emp,$report),'Changed access invalidates preview');
 echo "Monday incentive source checks passed.\n";
+
+$mc=['monday_api_token'=>'fixture-token','monday_employee_board_id'=>'123','monday_employee_group'=>'Fixture'];
+$mcMeta=['group'=>'g','cols'=>['position'=>'p','department'=>'d','email'=>'e'],'types'=>['position'=>'text','department'=>'status','email'=>'email']];
+$mcCalls=0;$cacheValue=null;
+$mcApi=function(string $q)use(&$mcCalls){
+ $mcCalls++;
+ $b=['id'=>'123','name'=>'Fixture board','groups'=>[['id'=>'g','title'=>'Fixture']],'columns'=>[['id'=>'p','title'=>'Designation','type'=>'text'],['id'=>'d','title'=>'Department','type'=>'status'],['id'=>'e','title'=>'Email','type'=>'email']]];
+ if(str_contains($q,'selected: groups'))$b['selected']=[['id'=>'g','items_page'=>['cursor'=>null,'items'=>[['id'=>'15','name'=>'FIXTURE, JANE','group'=>['id'=>'g'],'parent_item'=>null,'column_values'=>[['id'=>'p','text'=>'Staff'],['id'=>'d','text'=>'IT'],['id'=>'e','email'=>'fixture@gmail.com']]]]]]];
+ return ['boards'=>[$b]];
+};
+$write=function(?array $c)use(&$cacheValue){$cacheValue=$c;};
+$first=monday_employee_source($mc,$mcApi,null,$write);
+check($mcCalls===2&&$cacheValue==$mcMeta&&count($first['rows'])===1,'Cold metadata discovery uses two calls');
+$mcCalls=0;$second=monday_employee_source($mc,$mcApi,$cacheValue,$write);
+check($mcCalls===1&&$first===$second,'Warm metadata cache uses a single API call');
+
+check(monday_report_config_key($cfg)==monday_report_config_key($cfgReordered),'Canonical source key across database JSON order');
+check(monday_report_linked_item($fixtureLink,$testItems)['id']==='10','Permanent item ID controls retrieval');
+$changedIdentity=$fixtureEmployee;$changedIdentity['full_name']='Different Person';
+expect_failure(fn()=>monday_report_assert_link($cfg,$changedIdentity,$fixtureLink));
+$changedItem=[['id'=>'10','name'=>'Different person']];
+expect_failure(fn()=>monday_report_linked_item($fixtureLink,$changedItem));
+expect_failure(fn()=>monday_report_linked_item($fixtureLink,[['id'=>'11','name'=>'DOE, JANE']]));
+$employees=[['id'=>9,'full_name'=>'Jane Doe','department'=>'HR'],['id'=>10,'full_name'=>'Sam Smith','department'=>'IT']];
+$p=monday_report_link_proposals($employees,$testItems,[]);
+check(count($p['proposed'])===2,'Unique names proposed, not automatically linked');
+check(count(monday_report_link_proposals($employees,$testItems,[$fixtureLink])['proposed'])===1,'Already linked item excluded');
+check(count(monday_report_link_proposals($employees,[...$testItems,['id'=>'12','name'=>'JANE DOE']],[])['proposed'])===1,'Ambiguous source never proposed');
+$_POST=['period'=>'2026:3'];check(monday_report_request_period_input()===[2026,3],'Single valid period selection');
+$_POST=['period'=>'2026:5'];expect_failure(fn()=>monday_report_request_period_input());
