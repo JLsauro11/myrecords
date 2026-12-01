@@ -9,7 +9,8 @@ screens.mkdir(exist_ok=True)
 base = "http://127.0.0.1:8792"
 names = ["dashboard", "sources", "quarterly", "employees", "sync", "profile",
          "requests", "settings", "staff", "staff-add", "connect", "links",
-         "manual", "unmatched", "resolve", "verified", "login", "employee-portal"]
+         "manual", "unmatched", "resolve", "verified", "login", "notice",
+         "employee-no-period", "employee-portal", "submitted"]
 with sync_playwright() as p:
     browser = p.chromium.launch()
     for width, height in [(1440, 1000), (390, 844)]:
@@ -49,18 +50,55 @@ with sync_playwright() as p:
                 page.locator("[data-link-select-all]").check()
                 page.locator("input[name=confirmed]").check()
                 assert submit.is_enabled()
+            if name == "login":
+                assert page.locator("link[href*='portal.css']").count() == 1
+                assert "mode=employee" in page.get_by_role("link", name="Continue with Google").get_attribute("href")
+                assert "mode=staff" in page.get_by_role("link", name="HR Administration sign-in").get_attribute("href")
+                if width == 390:
+                    assert page.locator(".portal-login-card").bounding_box()["y"] < page.locator(".portal-hero").bounding_box()["y"]
+            if name == "notice":
+                assert page.get_by_text("This Google account is not authorized for this portal. Contact HR.").is_visible()
+                assert page.get_by_role("link", name="Return to portal").is_visible()
+            if name == "employee-no-period":
+                assert page.get_by_text("No reporting periods available", exact=True).is_visible()
+                assert page.get_by_role("button", name="Submit records request").count() == 0
             if name == "employee-portal":
                 submit = page.get_by_role("button", name="Submit records request")
                 assert submit.is_disabled()
+                assert page.locator("select[name=period]").input_value() == "2026:3"
+                assert page.locator("input[name='records[]']").count() == 6
+                assert page.locator("#portal-record-count").inner_text() == "0 of 6 selected"
+                page.locator("input[name='records[]']").first.check()
+                assert page.locator("#portal-record-count").inner_text() == "1 of 6 selected"
+                assert page.locator("#select-all").evaluate("(e) => e.indeterminate")
                 page.locator("#select-all").check()
+                assert page.locator("#portal-record-count").inner_text() == "6 of 6 selected"
+                assert submit.is_disabled()
                 page.locator("input[name=consent]").check()
                 assert submit.is_enabled()
+                page.locator("select[name=period]").select_option("")
+                assert submit.is_disabled()
+                page.locator("select[name=period]").select_option("2026:3")
+                assert submit.is_enabled()
+                page.locator("#select-all").uncheck()
+                assert submit.is_disabled()
+                page.locator("#select-all").check()
+                assert submit.is_enabled()
+                assert page.locator("details.privacy").evaluate("(e) => e.open")
+                page.locator("details.privacy summary").click()
+                assert not page.locator("details.privacy").evaluate("(e) => e.open")
+                page.locator("details.privacy summary").click()
+            if name == "submitted":
+                assert page.get_by_text("MR-2026-000123", exact=True).is_visible()
+                assert page.get_by_role("link", name="Submit another request").is_visible()
+            if name == "dashboard":
+                assert page.locator("link[href*='portal.css']").count() == 0
             if name == "dashboard" and width == 390:
                 page.locator(".nav-toggle").click()
                 assert page.locator("#hr-nav").is_visible()
                 page.locator(".nav-toggle").click()
                 assert not page.locator("#hr-nav").is_visible()
-            if name in ["dashboard", "sources", "quarterly", "manual", "unmatched", "resolve", "employee-portal", "login"]:
+            if name in ["dashboard", "sources", "quarterly", "manual", "unmatched", "resolve", "employee-portal", "login", "notice", "employee-no-period", "submitted"]:
                 page.screenshot(path=str(screens / f"{name}-{width}.png"), full_page=True)
         assert not errors, errors
         page.close()

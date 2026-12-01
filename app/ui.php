@@ -23,7 +23,11 @@ function ui_icon(string $name): string {
  'shield'=>'<path d="M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6Z"/><path d="m9 12 2 2 4-4"/>',
  'search'=>'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
  'logout'=>'<path d="M10 17v4H4V3h6v4m4 10 5-5-5-5m-6 5h11"/>',
- 'plus'=>'<path d="M12 5v14M5 12h14"/>'
+ 'plus'=>'<path d="M12 5v14M5 12h14"/>',
+ 'person'=>'<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
+ 'layers'=>'<path d="m12 3 10 5-10 5L2 8 12 3ZM2 12l10 5 10-5M2 16l10 5 10-5"/>',
+ 'info'=>'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
+ 'trophy'=>'<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4ZM7 6H3v2a5 5 0 0 0 5 5m9-7h4v2a5 5 0 0 1-5 5"/>'
  ];
  return '<svg class="ui-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'.($paths[$name]??$paths['requests']).'</svg>';
 }
@@ -41,4 +45,8 @@ function ui_steps(int $step): void {
   $n=$i+1;echo '<li class="'.($n<$step?'done':($n===$step?'current':'')).'"'.($n===$step?' aria-current="step"':'').'><span class="step-number">'.($n<$step?'&#10003;':$n).'</span><span>'.h($label).'</span></li>';
  }
  echo '</ol>';
+}
+
+function ui_google_icon(): string {
+ return '<svg class="google-brand-icon" width="22" height="22" viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5h6.6c3.8-3.5 6.1-8.7 6.1-14.9Z"/><path fill="#34A853" d="M24 44c5.4 0 10-1.8 13.5-4.6l-6.6-5c-1.8 1.2-4.1 1.9-6.9 1.9-5.2 0-9.6-3.5-11.2-8.2H6v5.2A20 20 0 0 0 24 44Z"/><path fill="#FBBC05" d="M12.8 28.1a12 12 0 0 1 0-8.2v-5.2H6a20 20 0 0 0 0 18.6l6.8-5.2Z"/><path fill="#EA4335" d="M24 11.7c3 0 5.7 1 7.8 3l5.8-5.8A19.2 19.2 0 0 0 24 4 20 20 0 0 0 6 14.7l6.8 5.2c1.6-4.7 6-8.2 11.2-8.2Z"/></svg>';
 }

@@ -58,7 +58,16 @@ document.addEventListener('DOMContentLoaded',()=>{
  }
  const master=document.getElementById('select-all');
  const records=[...document.querySelectorAll('input[name="records[]"]')];
- if(master){const refresh=()=>{master.checked=records.length>0&&records.every(x=>x.checked);master.indeterminate=records.some(x=>x.checked)&&!master.checked;};master.addEventListener('change',()=>records.forEach(x=>x.checked=master.checked));records.forEach(x=>x.addEventListener('change',refresh));refresh();}
+ if(master){
+  const count=document.getElementById('portal-record-count');
+  const refresh=()=>{
+   const n=records.filter(x=>x.checked).length;
+   master.checked=records.length>0&&n===records.length;master.indeterminate=n>0&&n<records.length;
+   if(count){count.hidden=false;const label=n+' of '+records.length+' selected';if(count.textContent!==label)count.textContent=label;}
+  };
+  master.addEventListener('change',()=>{records.forEach(x=>x.checked=master.checked);refresh();});
+  records.forEach(x=>x.addEventListener('change',refresh));window.addEventListener('pageshow',refresh);refresh();
+ }
  const requestBulk=document.getElementById('request-bulk-delete');
  if(requestBulk){
   const all=document.getElementById('request-select-all'),button=document.getElementById('delete-selected-requests'),counter=document.getElementById('request-selection-count');
@@ -74,7 +83,13 @@ document.addEventListener('DOMContentLoaded',()=>{
   const consent=[...form.querySelectorAll('input[type="checkbox"][required]')];
   const choice=[...form.querySelectorAll(action==='submit'?'input[name="records[]"]':action==='monday_report_link_save'&&form.querySelector('input[name="link_mode"]')?.value==='bulk'?'input[name="pair_ids[]"]':'input[data-never-match]')];
   const resolveEmployee=form.querySelector('input[name="link_mode"]')?.value==='resolve'?form.querySelector('select[name="employee_id"]'):null;
-  const sync=()=>{submit.disabled=consent.some(c=>!c.checked)||(choice.length>0&&!choice.some(c=>c.checked))||(resolveEmployee!==null&&!resolveEmployee.value);};
+  const period=action==='submit'?form.querySelector('select[name="period"]'):null;
+  const hint=action==='submit'?document.getElementById('portal-submit-hint'):null;
+  const sync=()=>{
+   const missingConsent=consent.some(c=>!c.checked),missingChoice=choice.length>0&&!choice.some(c=>c.checked),missingPeriod=period!==null&&!period.value;
+   submit.disabled=missingConsent||missingChoice||missingPeriod||(resolveEmployee!==null&&!resolveEmployee.value);
+   if(hint){const text=missingPeriod?'Choose a reporting period to continue.':missingChoice?'Select at least one record to continue.':missingConsent?'Acknowledge the privacy notice to continue.':'Ready to submit your request.';hint.hidden=false;if(hint.textContent!==text)hint.textContent=text;}
+  };
   form.addEventListener('change',sync);form.addEventListener('input',sync);window.addEventListener('pageshow',sync);sync();
  }
  const usage=document.getElementById('email-usage');
