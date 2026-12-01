@@ -38,24 +38,6 @@ function save_employee(): never {
  });
  flash('Employee saved.');go('employees');
 }
-function import_employees(): never {
- require_identity('staff',['admin']);
- $file=$_FILES['csv']??null;if(!$file||$file['error']!==UPLOAD_ERR_OK||$file['size']>1048576||!is_uploaded_file($file['tmp_name']))fail('Upload a CSV file under 1 MB.');
- $f=fopen($file['tmp_name'],'r');if(!$f)fail('Cannot open CSV.');
- $rows=[];$header=fgetcsv($f,0,',','"','');
- if($header)$header[0]=preg_replace('/^\xEF\xBB\xBF/','',$header[0]);
- if($header!==['full_name','company','department','position','location','email']){fclose($f);fail('Use the exact CSV template headers.');}
- try{while(($row=fgetcsv($f,0,',','"',''))!==false){
-  if($row===[null])continue;
-  if(count($row)!==6||count($rows)>=1000)fail('CSV must contain six columns and at most 1,000 employees.');
-  $row=array_map(fn($x)=>trim((string)$x),$row);
-  if(!$row[0]||!$row[1]||!$row[2]||strlen($row[0])>180||max(strlen($row[1]),strlen($row[2]),strlen($row[3]),strlen($row[4]))>120)fail('Invalid employee details on CSV row '.(count($rows)+2).'.');
-  $row[5]=email_value($row[5],true);$rows[]=$row;
- }}finally{fclose($f);}
- if(!$rows)fail('CSV is empty.');
- transactional(function()use($rows){foreach($rows as $row){query('INSERT INTO employees(full_name,company,department,position,location,email) VALUES(?,?,?,?,?,?)',$row);audit('employee_imported',(int)db()->lastInsertId());}});
- flash(count($rows).' employees imported.');go('employees');
-}
 function submit_request(): never {
  $u=require_identity('employee');[$y,$q]=period_input();$keys=requested_fields();
  if(($_POST['consent']??'')!=='yes')fail('Confirm the privacy notice before submitting.');
@@ -175,7 +157,9 @@ function handle_post(): never {
  case 'logout':if(identity())audit('logout');$_SESSION=[];session_regenerate_id(true);go('home');
  case 'submit':submit_request();
  case 'employee_save':save_employee();
- case 'employee_import':import_employees();
+ case 'monday_employee_preview':monday_employee_preview();
+ case 'monday_employee_confirm':monday_employee_confirm();
+ case 'monday_employee_cancel':monday_employee_cancel();
  case 'employee_export':export_employees();
  case 'verify_send':case 'retry_email':send_verified_request();
  case 'legacy_copy':send_legacy_copy();

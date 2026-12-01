@@ -6,6 +6,7 @@ require __DIR__.'/app/smtp.php';
 require __DIR__.'/app/actions.php';
 require __DIR__.'/app/views.php';
 require __DIR__.'/app/email_usage.php';
+require __DIR__.'/app/monday_employees.php';
 if(($_GET['page']??null)==='email_usage')email_usage_endpoint();
 ob_start();
 try{
@@ -25,6 +26,7 @@ try{
  case 'requests':view_requests(require_identity('staff'));break;
  case 'request':view_request(require_identity('staff'),ident($_GET['id']??null));break;
  case 'employees':view_employees(require_identity('staff',['admin']));break;
+ case 'employee_sync':view_monday_employee_sync(require_identity('staff',['admin']));break;
  case 'employee':view_employee(require_identity('staff',['admin']),isset($_GET['id'])?ident($_GET['id']):0);break;
  case 'quarterly':view_quarterly(require_identity('staff',['admin','processor']));break;
  case 'settings':view_settings(require_identity('staff',['admin']));break;

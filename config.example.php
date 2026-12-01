@@ -13,6 +13,10 @@ return [
     'smtp_port' => 465,
     'smtp_user' => '',
     'smtp_password' => '',
+    'monday_api_token' => '', // Private token for employee masterlist read-only queries.
+    'monday_employee_board_id' => '18403067870',
+    'monday_employee_group' => 'Master List 2026',
+    'monday_google_workspace_domains' => [], // Only verified company Google Workspace domains; Gmail is allowed by default.
     'brevo_api_key' => '', // Optional: same-account Brevo API key for credit monitoring only.
     'mail_from' => '', // Authorized sender mailbox, usually same as smtp_user.
 ];

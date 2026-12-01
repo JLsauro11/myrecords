@@ -5,6 +5,7 @@ define('MYRECORDS',true);
 require dirname(__DIR__).'/app/bootstrap.php';
 require dirname(__DIR__).'/app/smtp.php';
 require dirname(__DIR__).'/app/email_usage.php';
+require dirname(__DIR__).'/app/monday_employees.php';
 function check(bool $ok,string $message): void {if(!$ok)throw new RuntimeException($message);}
 function expect_failure(callable $f): void {try{$f();}catch(DomainException $e){return;}throw new RuntimeException('Expected validation failure');}
 check(email_value(' TEST@GMAIL.COM ')==='test@gmail.com','Normalize email');
@@ -52,3 +53,30 @@ check(brevo_account_usage(['smtp_host'=>'smtp.hostinger.com'])['status']==='not_
 $cache=['fingerprint'=>'test','result'=>['status'=>'daily','checked_at'=>100]];
 check(usage_cache_hit($cache,'test',60,159)&&!usage_cache_hit($cache,'test',60,160)&&!usage_cache_hit($cache,'wrong',60,101),'Cache expiry and config invalidation');
 echo "MyRecords smoke checks passed.\n";
+
+check(monday_employee_name_key('SAURO, TEST NAME')===monday_employee_name_key('Test Name Sauro'),'Normalized exact name');
+check(monday_employee_name_key('SAURO, TEST NAME A')!==monday_employee_name_key('Test Name Sauro'),'Missing name token is not exact match');
+check(monday_employee_email('a@gmail.cm',[])[0]===null,'Do not register unverified domain');
+check(monday_employee_email('a@icloud.com',[])[0]===null,'Do not register unsupported email');
+check(monday_employee_email(' A@GMAIL.COM ',[])[0]==='a@gmail.com','Gmail normalization');
+check(monday_employee_email('a@company.example',['company.example'])[0]==='a@company.example','Explicit Workspace domain');
+$source=['board'=>'100','group'=>'g','group_title'=>'Master','domains'=>[],'rows'=>[
+ ['item_id'=>'1','full_name'=>'DOE, JANE','department'=>'HR','position'=>'Staff','email'=>'jane@gmail.com'],
+ ['item_id'=>'2','full_name'=>'NEW, SAM','department'=>'IT','position'=>'Staff','email'=>''],
+ ['item_id'=>'3','full_name'=>'NEW, JOE','department'=>'IT','position'=>'Staff','email'=>'joe@gmail.cm']
+]];
+$local=[['id'=>10,'full_name'=>'Jane Doe','email'=>'jane@gmail.com','department'=>'HR','position'=>'Old'],['id'=>11,'full_name'=>'Local Only','email'=>'local@gmail.com','department'=>'HR','position'=>'Staff']];
+$plan=monday_employee_plan($source,$local,[]);
+check(array_column($plan,'action')===['link','create','create','local_only'],'Link, add no-email, add invalid-domain, retain local');
+check($plan[1]['email']===null&&$plan[2]['email']===null,'Unsafe emails are never registered');
+$link=[['board_id'=>'100','item_id'=>'1','employee_id'=>10]];
+$plan=monday_employee_plan($source,$local,$link);
+check($plan[0]['action']==='update','Existing stable item link updates profile');
+$changed=$source;$changed['rows'][0]['email']='changed@gmail.com';
+check(monday_employee_plan($changed,$local,$link)[0]['action']==='review','No automatic email change');
+$conflict=$source;$conflict['rows'][0]['full_name']='DIFFERENT PERSON';
+check(monday_employee_plan($conflict,$local,[])[0]['action']==='review','No email-only identity match');
+$dupe=$source;$dupe['rows'][1]['email']='jane@gmail.com';
+check(monday_employee_plan($dupe,$local,[])[0]['action']==='review'&&monday_employee_plan($dupe,$local,[])[1]['action']==='review','Duplicate source emails blocked');
+check(monday_employee_digest($source,$plan)!==monday_employee_digest($changed,$plan),'Changed source invalidates preview');
+echo "Monday employee sync planner checks passed.\n";

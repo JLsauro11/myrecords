@@ -1,8 +1,8 @@
 # MyRecords — RS8 Employee Records Request Portal
 
-Version 1.1.1 (adds Brevo account-wide Daily Email Usage; preserves the email-only, single-step HR workflow).
+Version 1.2.0 (Monday.com employee masterlist sync replaces CSV import; quarterly records remain manual).
 
-Existing installations: deploy the new main commit only. No schema migration, reset or re-import is required. The optional new brevo_api_key setting enables account-credit monitoring; existing SMTP credentials remain unchanged. Back up before deploying. Old portal release links are disabled; existing completed requests remain in HR history and can receive a one-time email copy from HR if their verified email/access version still matches. No automatic resend.
+Existing installations: back up and deploy the new main commit. Run only database/upgrade-1.2.0.sql in the existing MyRecords database; it adds the employee mapping table and does not reset existing records. The optional new brevo_api_key setting enables account-credit monitoring; existing SMTP credentials remain unchanged. Back up before deploying. Old portal release links are disabled; existing completed requests remain in HR history and can receive a one-time email copy from HR if their verified email/access version still matches. No automatic resend.
 
 PHP 8.2+ and MySQL 8 / MariaDB 10.4+, no framework or Composer install required. Responsive employee portal, registered Google email matching, HR employee masterlist, manual quarterly records, HR verification/approval, SMTP records release (HTML and plain text), internal HR request history and audit log.
 
@@ -32,7 +32,7 @@ Official docs: https://developers.brevo.com/reference/get-account and https://he
 - Admin, HR processor and HR approver can verify and send in one action. The same authorized actor is recorded as processor and approver. Quarterly values may be prefilled. No new approval queue; existing For Approval requests are shown as legacy ready-to-release.
 - Email change or employee access changes revoke sessions on subsequent requests, return open requests to Processing and clear old verification. The latest email is rechecked before sending. Completed history is preserved under a permanent employee ID. Only Active employees with enabled access and registered email can sign in.
 - SMTP acceptance marks Completed, not guaranteed final inbox delivery. A failed or ambiguous attempt is marked Email Failed; check Brevo logs before retrying. The email contains only selected record values, period and request reference, not a portal link. Employees see a submission receipt only; no request history or records report. The old release route returns HTTP 410. Existing completed requests are not automatically resent.
-- CSV import adds records, with duplicate email rejection and transaction rollback. Export is admin-only. Edit existing employees individually; no mass email-change or hard deletion.
+- Employee CSV import is removed. Admin-only Monday preview and reviewed sync preserve local accounts and history. CSV export and manual employee edit remain available.
 
 ## Acceptance and security checklist
 - Check unauthenticated and unmatched accounts cannot request, view records or access HR.
@@ -49,3 +49,12 @@ Pure-function smoke checks: php tests/smoke.php
 
 ## Deferred
 Live Monday.com board mapping/sync, automatic background email retries, bulk updates, separate employee submission/rejection emails, configurable retention, and live deployment acceptance tests. The audit log records email attempts; dashboard serves as the request notification queue.
+
+
+## Monday employee masterlist sync (1.2.0)
+1. Back up the existing MyRecords database. Run database/upgrade-1.2.0.sql once in that database (additive, safe to re-run); do not reset or import schema.sql over a live database.
+2. In the existing private myrecords-config.php outside public_html, add monday_api_token, monday_employee_board_id ('18403067870'), monday_employee_group ('Master List 2026'). Never share a real token in chat, source control or a browser. Prefer a least-privilege app token with boards:read and access to this board; personal tokens inherit all the owner's permissions. Rotate any exposed token, accounting for other integrations that use it.
+3. Manage Employees > Sync from Monday.com > Preview sync. The API uses read-only GraphQL queries pinned to 2026-10. Discover the exact Designation, Department and Email columns by unique title; use the item name, not a custom name column. Read only these fields and internal item/group/parent IDs. Paginate the selected group and exclude child items. Email columns use the actual email, not the label. An empty group, missing columns, API errors or incomplete pages fail closed. Review the detected count (expected 163 on the initial board); correct duplicated VIERNES in the actual source if still present.
+4. Review all rows and confirm ownership before applying. New Gmail accounts can be registered; missing, invalid or non-allowlisted email domains are saved without a registered email. Set monday_google_workspace_domains only for verified company Workspace domains. A source email change on an existing account is always reviewed manually through Edit employee and the existing access-version/audit rules. Existing unlinked accounts are only linked automatically after exact normalized name AND registered email agreement; otherwise manually verify and align the existing profile first. No fuzzy match or email-only overwrite.
+5. Apply reviewed sync. Re-fetch source and compare the fresh plan to the 15-minute server-side preview within a DB transaction; changed data requires a new preview. Insert only new records, link by stable board/item ID, update names/departments/designations for linked records; never delete or disable local-only employees, change existing registered emails, company/location, employment status or access. New company is the internal placeholder Not specified and location is blank. Review duplicates, missing emails, and unmatched employees separately. No quarterly data or mail is sent by this sync. For an existing test account whose name lacks a middle initial, verify its identity and update the local name before linking; never delete it to resolve a conflict.
+6. Repeat preview/apply when needed; no cron or automatic activation/deactivation from board changes. No live token or employee data belongs in the Git repository.
