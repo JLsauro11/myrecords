@@ -26,7 +26,7 @@ function text_area(string $name,string $label,bool $required=false): void {echo 
 function badge_state(string $s): string {return '<span class="pill state-'.h($s).'">'.h(state_text($s)).'</span>';}
 function start_page(string $title,?array $u=null,string $active=''): void {
  $staff=$u&&$u['type']==='staff';
- echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#ffffff"><title>'.h($title).' | RS8 MyRecords</title><link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2.2.0"><link rel="stylesheet" href="/assets/style.css?v=2.2.0">'.(!$staff?'<link rel="stylesheet" href="/assets/portal.css?v=2.2.0">':'').'<script defer src="/assets/app.js?v=2.2.0"></script>'.($staff?'<script defer src="/assets/hr-notifications.js?v=2.2.0"></script>':'').'</head><body class="'.($staff?'staff-app':'employee-app').'"><a class="skip-link" href="#main-content">Skip to content</a>';
+ echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#ffffff"><title>'.h($title).' | RS8 MyRecords</title><link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2.2.1"><link rel="stylesheet" href="/assets/style.css?v=2.2.1">'.(!$staff?'<link rel="stylesheet" href="/assets/portal.css?v=2.2.1">':'').'<script defer src="/assets/app.js?v=2.2.1"></script>'.($staff?'<script defer src="/assets/hr-notifications.js?v=2.2.1"></script>':'').'</head><body class="'.($staff?'staff-app':'employee-app').'"><a class="skip-link" href="#main-content">Skip to content</a>';
  if($staff){
   $menu=['Workspace'=>['dashboard'=>'Overview','requests'=>'Records requests'],'People & records'=>[],'Administration'=>[]];
   if(in_array($u['role'],['admin','processor'],true))$menu['People & records']['quarterly']='Quarterly records';
@@ -42,7 +42,7 @@ function start_page(string $title,?array $u=null,string $active=''): void {
  }
  if(isset($_SESSION['flash'])){$f=$_SESSION['flash'];unset($_SESSION['flash']);echo '<div role="status" class="notice flash '.h($f['type']).'">'.ui_icon($f['type']==='error'?'alert':'check').'<span>'.h($f['message']).'</span></div>';}
 }
-function finish_page(?array $u=null): void {echo '<footer><span>RS8 MyRecords &middot; HR confidential</span><span>v2.2.0</span></footer></main>'.($u&&$u['type']==='staff'?'</div></div>':'').'</body></html>';}
+function finish_page(?array $u=null): void {echo '<footer><span>RS8 MyRecords &middot; HR confidential</span><span>v2.2.1</span></footer></main>'.($u&&$u['type']==='staff'?'</div></div>':'').'</body></html>';}
 function heading(string $title,string $subtitle=''): void {echo '<div class="heading"><h1>'.h($title).'</h1>'.($subtitle!==''?'<p>'.h($subtitle).'</p>':'').'</div>';}
 function empty_state(string $text): void {ui_empty($text);}
 

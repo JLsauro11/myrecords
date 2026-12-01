@@ -21,7 +21,9 @@ $id=transactional(function()use($eid){
 });
 ncheck((int)one('SELECT COUNT(*) AS n FROM hr_push_jobs WHERE request_id=?',[$id])['n']===2,'One queued job per opted-in staff device');
 ncheck(hr_notice_feed((int)$a['id'])['unread']>0,'Unread event');
+$before=hr_notice_feed((int)$a['id']);ncheck($before['total']>0&&in_array((string)$id,array_column($before['unread_items'],'id'),true),'Real count and unread list');
 hr_notice_read((int)$a['id'],$id);
+$after=hr_notice_feed((int)$a['id']);ncheck(!in_array((string)$id,array_column($after['unread_items'],'id'),true)&&$after['total']===$before['total']&&$after['unread']===$before['unread']-1,'Read filter and total are independent');
 ncheck((int)one('SELECT COUNT(*) AS n FROM hr_notification_reads WHERE staff_id=? AND request_id=?',[$b['id'],$id])['n']===0,'Read state is per staff account');
 $sent=[];$result=hr_push_run(function($endpoint,$key)use(&$sent){$sent[]=$endpoint;return 201;});
 ncheck($sent===['https://fcm.googleapis.com/fcm/send/fixture-b']&&$result['accepted']===1,'Read notification suppressed; opted-in unread device sent');

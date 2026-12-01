@@ -31,14 +31,22 @@ jobs:
           MYSQL_PASSWORD: disposable_test_password
         ports:
           - 3306:3306
-        options: --health-cmd="mysqladmin ping -h localhost -uroot -pdisposable_root_password" --health-interval=5s --health-timeout=5s --health-retries=30
+        options: --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -utestapp -pdisposable_test_password myrecords_deletion_test -e 'SELECT 1'" --health-interval=5s --health-timeout=5s --health-retries=30
     steps:
       - uses: actions/checkout@v4
       - name: Prepare isolated test database
         env:
           MYSQL_CONTAINER: ${{ job.services.mysql.id }}
         run: |
-          docker exec -i "$MYSQL_CONTAINER" mysql -uroot -pdisposable_root_password myrecords_deletion_test < database/schema.sql
+          # MySQL's temporary initialization server may expose a socket before TCP is ready.
+          # Verify the actual application credentials over TCP before importing the schema.
+          php -m | grep -i pdo_mysql
+          for attempt in $(seq 1 30); do
+            if php -r 'new PDO("mysql:host=127.0.0.1;port=3306;dbname=myrecords_deletion_test","testapp","disposable_test_password");' 2>/dev/null; then break; fi
+            sleep 2
+          done
+          php -r 'new PDO("mysql:host=127.0.0.1;port=3306;dbname=myrecords_deletion_test","testapp","disposable_test_password");'
+          docker exec -i "$MYSQL_CONTAINER" mysql --protocol=TCP -h 127.0.0.1 -utestapp -pdisposable_test_password myrecords_deletion_test < database/schema.sql
           cat > ../myrecords-config.php <<'PHP'
           <?php return [
             'base_url'=>'https://test.example.com',

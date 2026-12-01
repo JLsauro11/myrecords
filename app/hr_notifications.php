@@ -26,11 +26,14 @@ function hr_notice_enqueue(int $id): void {
  }
 }
 function hr_notice_feed(int $staffId): array {
- $unread=(int)one('SELECT COUNT(*) AS n FROM hr_notification_events n LEFT JOIN hr_notification_reads v ON v.request_id=n.request_id AND v.staff_id=? WHERE v.request_id IS NULL',[$staffId])['n'];
+ $counts=one('SELECT COUNT(*) AS total,COALESCE(SUM(v.request_id IS NULL),0) AS unread FROM hr_notification_events n LEFT JOIN hr_notification_reads v ON v.request_id=n.request_id AND v.staff_id=?',[$staffId]);
+ $unread=(int)$counts['unread'];
  $items=all('SELECT r.id,r.report_year,r.quarter,r.status,n.created_at,(v.request_id IS NULL) AS unread FROM hr_notification_events n JOIN requests r ON r.id=n.request_id LEFT JOIN hr_notification_reads v ON v.request_id=n.request_id AND v.staff_id=? ORDER BY n.created_at DESC,n.request_id DESC LIMIT 20',[$staffId]);
+ $unreadItems=all('SELECT r.id,r.report_year,r.quarter,r.status,n.created_at,1 AS unread FROM hr_notification_events n JOIN requests r ON r.id=n.request_id LEFT JOIN hr_notification_reads v ON v.request_id=n.request_id AND v.staff_id=? WHERE v.request_id IS NULL ORDER BY n.created_at DESC,n.request_id DESC LIMIT 20',[$staffId]);
  $worker=one('SELECT last_run_at,last_success_at,last_status,last_accepted,last_retry,TIMESTAMPDIFF(SECOND,last_run_at,NOW()) AS age FROM hr_push_worker_state WHERE id=1');
  $scheduler=!$worker||$worker['last_run_at']===null?'not_seen':((int)$worker['age']>180?'delayed':($worker['last_status']==='error'?'error':($worker['last_status']==='running'?'running':'active')));
- return ['status'=>'ok','scheduler'=>$scheduler,'unread'=>$unread,'items'=>array_map(fn($r)=>['id'=>(string)$r['id'],'reference'=>reference($r),'period'=>period_text($r),'status'=>state_text($r['status']),'created_at'=>$r['created_at'],'unread'=>(bool)$r['unread']],$items)];
+ $map=fn($r)=>['id'=>(string)$r['id'],'reference'=>reference($r),'period'=>period_text($r),'status'=>state_text($r['status']),'created_at'=>$r['created_at'],'unread'=>(bool)$r['unread']];
+ return ['status'=>'ok','scheduler'=>$scheduler,'total'=>(int)$counts['total'],'unread'=>$unread,'items'=>array_map($map,$items),'unread_items'=>array_map($map,$unreadItems)];
 }
 function hr_notice_read(int $staffId,?int $id=null): void {
  if($id===null)query('INSERT IGNORE INTO hr_notification_reads(staff_id,request_id) SELECT ?,request_id FROM hr_notification_events',[$staffId]);

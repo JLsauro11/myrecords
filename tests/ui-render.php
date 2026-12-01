@@ -24,7 +24,7 @@ $board=['id'=>$cfg['board_id'],'name'=>$cfg['board_title'],'groups'=>[['id'=>$cf
 $api=fn(string $q)=>['boards'=>[$board]];
 function render(string $name,array $params,callable $fn): void {
  global $out;$_GET=$params;ob_start();$fn();$html=ob_get_clean();
- if(!str_contains($html,'v2.2.0')||!str_contains($html,'id="main-content"'))throw new RuntimeException('Failed to render '.$name);
+ if(!str_contains($html,'v2.2.1')||!str_contains($html,'id="main-content"'))throw new RuntimeException('Failed to render '.$name);
  file_put_contents($out.'/'.$name.'.html',$html);
 }
 render('dashboard',[],fn()=>view_dashboard($staff));
@@ -51,4 +51,7 @@ render('verified',['year'=>'2026','quarter'=>'3','tab'=>'verified'],fn()=>view_m
 render('employee-portal',[],fn()=>view_new($employee));
 $_SESSION['submission_receipt']='MR-2026-000123';
 render('submitted',[],fn()=>view_submitted($employee));
+require_once dirname(__DIR__).'/app/smtp.php';
+$email=records_email_content(['id'=>123,'report_year'=>2026,'quarter'=>3,'requested'=>json(['performance','absences','tardiness','minor','serious','incentives']),'snapshot'=>json(['performance'=>78.5,'absences'=>1.44,'tardiness'=>6,'minor'=>0,'serious'=>0,'incentives'=>75])]);
+file_put_contents($out.'/email-preview.html',str_replace('cid:rs8-myrecords-logo@myrecords.local','data:image/png;base64,'.records_email_logo_b64(),$email['html']));
 echo "Rendered production UI views using isolated synthetic data.\n";

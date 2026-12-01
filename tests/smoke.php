@@ -37,6 +37,10 @@ foreach($parts as $part){
  check(str_contains($part,'Q3 2026')&&str_contains($part,'MR-2026-000012'),'Period and reference');
 }
 $mime=records_email_mime($r,'test_boundary');check(str_contains($mime,'text/plain')&&str_contains($mime,'text/html'),'Multipart mail');
+check(str_contains($mime,'multipart/related')&&str_contains($mime,'Content-ID: <rs8-myrecords-logo@myrecords.local>'),'Embedded email logo');
+check(str_contains($parts['html'],'cid:rs8-myrecords-logo@myrecords.local')&&!str_contains($parts['html'],'src="http'),'No remote email images');
+check(str_starts_with(base64_decode(records_email_logo_b64(),true),"\x89PNG\r\n\x1a\n"),'Valid PNG signature');
+check(str_contains($parts['html'],'VERIFIED VALUE')&&str_contains($parts['html'],'Confidential employee information'),'Premium email template sections');
 $bad=$r;$bad['snapshot']=json(['performance'=>80.8,'incentives'=>55]);expect_failure(fn()=>validated_snapshot($bad));
 $bad=$r;$bad['snapshot']=json(['performance'=>80.8,'absences'=>1.44,'minor'=>0]);expect_failure(fn()=>validated_snapshot($bad));
 $bad=$r;$bad['snapshot']=json(['performance'=>101,'absences'=>1.44]);expect_failure(fn()=>validated_snapshot($bad));

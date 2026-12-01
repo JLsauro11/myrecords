@@ -1,6 +1,7 @@
 document.addEventListener('DOMContentLoaded',()=>{
  const root=document.getElementById('hr-notifications');if(!root)return;
  const el=id=>document.getElementById(id),bell=el('hr-bell'),panel=el('hr-notification-panel'),badge=el('hr-unread'),list=el('hr-notification-list'),message=el('hr-notification-message'),readAll=el('hr-read-all'),toggle=el('hr-push-toggle'),pushState=el('hr-push-state'),toast=el('hr-notification-toast');
+ const allFilter=el('hr-filter-all'),unreadFilter=el('hr-filter-unread'),feedNote=el('hr-feed-note');let feed=null,filter='all',renderedKey='';
  const url='/index.php?page=hr_notifications';let available=false,enabled=false,registration=null,subscription=null,busy=false,loading=false,baseline=null,toastTimer=null,deviceChecked=false,stopped=false;
  const supported=window.isSecureContext&&'serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;
  async function api(op,params={}){
@@ -13,35 +14,64 @@ document.addEventListener('DOMContentLoaded',()=>{
  }
  function close(){panel.hidden=true;bell.setAttribute('aria-expanded','false');}
  function showToast(n){clearTimeout(toastTimer);toast.textContent=n===1?'New records request received.':'New records requests received.';toast.hidden=false;toastTimer=setTimeout(()=>toast.hidden=true,5500);}
- function render(data){
-  const scheduler=el('hr-scheduler-state');const states={not_seen:'Push scheduler has not run yet. Set up the Hostinger cron job.',delayed:'Push scheduler delayed. Check the Hostinger cron job.',error:'Push scheduler error. Check cron output.',running:'Push scheduler running.',active:'Push scheduler active.'};scheduler.textContent=states[data.scheduler]||'Push scheduler status unavailable.';scheduler.dataset.state=data.scheduler||'unknown';
-  const n=Number(data.unread)||0;badge.textContent=n>99?'99+':String(n);badge.hidden=n===0;bell.setAttribute('aria-label','Notifications'+(n?' ('+n+' unread)':''));
-  readAll.disabled=n===0;
-  const items=Array.isArray(data.items)?data.items:[];const ids=new Set(items.map(x=>String(x.id)));
-  if(baseline&&items.some(x=>x.unread&&!baseline.has(String(x.id))))showToast(items.filter(x=>x.unread&&!baseline.has(String(x.id))).length);
-  baseline=ids;
-  list.replaceChildren();message.hidden=items.length>0;message.textContent='No notifications yet.';
-  for(const item of items){
-   if(!/^[1-9][0-9]{0,15}$/.test(String(item.id)))continue;
-   const a=document.createElement('a');a.className='hr-notification-item'+(item.unread?' is-unread':'');a.href='/index.php?page=request&id='+encodeURIComponent(item.id);
-   const dot=document.createElement('span');dot.className='hr-notification-dot';dot.setAttribute('aria-hidden','true');
-   const body=document.createElement('span');body.className='hr-notification-copy';
-   const title=document.createElement('strong');title.textContent='New records request';
-   const detail=document.createElement('span');detail.textContent=item.reference+' · '+item.period+' · '+item.status;
-   const date=document.createElement('small');date.textContent=item.created_at+' PHT';
-   body.append(title,detail,date);a.append(dot,body);
-   if(item.unread)a.setAttribute('aria-label','Unread: '+item.reference);
-   a.addEventListener('click',async e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();try{await api('read',{id:String(item.id)});}catch{}location.href=a.href;});
-   list.append(a);
+ function emptyState(title,detail){el('hr-message-title').textContent=title;el('hr-message-detail').textContent=detail;message.hidden=false;}
+ function draw(){
+  allFilter.setAttribute('aria-pressed',String(filter==='all'));unreadFilter.setAttribute('aria-pressed',String(filter==='unread'));
+  if(!feed)return;
+  const items=filter==='unread'?(feed.unread_items||feed.items.filter(x=>x.unread)):feed.items;
+  const n=filter==='unread'?feed.unread:feed.total;
+  const key=filter+JSON.stringify(items);
+  if(key!==renderedKey){
+   const focused=document.activeElement?.closest?.('.hr-notification-item')?.getAttribute('href');
+   list.replaceChildren();renderedKey=key;
+   for(const item of items){
+    if(!/^[1-9][0-9]{0,15}$/.test(String(item.id)))continue;
+    const a=document.createElement('a');a.className='hr-notification-item'+(item.unread?' is-unread':'');a.href='/index.php?page=request&id='+encodeURIComponent(item.id);
+    const symbol=document.createElement('span');symbol.className='hr-item-symbol';symbol.setAttribute('aria-hidden','true');symbol.textContent='↗';
+    const body=document.createElement('span');body.className='hr-notification-copy';
+    const title=document.createElement('strong');title.textContent='New records request';
+    const detail=document.createElement('span');detail.textContent=item.reference+' · '+item.period+' · '+item.status;
+    const date=document.createElement('small');date.textContent=item.created_at+' PHT';
+    body.append(title,detail,date);
+    const dot=document.createElement('span');dot.className='hr-notification-dot';dot.setAttribute('aria-hidden','true');
+    a.append(symbol,body,dot);
+    if(item.unread)a.setAttribute('aria-label','Unread: '+item.reference);
+    a.addEventListener('click',async e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();try{await api('read',{id:String(item.id)});}catch{}location.href=a.href;});
+    list.append(a);
+    if(focused&&a.getAttribute('href')===focused)a.focus({preventScroll:true});
+   }
   }
+  message.hidden=items.length>0;
+  if(!items.length)emptyState(filter==='unread'?'You’re all caught up':'No notifications yet',filter==='unread'?'There are no unread notifications.':'New records requests will appear here.');
+  feedNote.hidden=n<=items.length;feedNote.textContent='Showing latest '+items.length+' of '+n+' '+(filter==='unread'?'unread notifications':'notifications')+'.';
+ }
+ function render(data){
+  const scheduler=el('hr-scheduler-state');const states={not_seen:'Scheduler not started · Set up Hostinger cron',delayed:'Scheduler delayed · Check Hostinger cron',error:'Scheduler error · Check cron output',running:'Scheduler running',active:'Scheduler active'};
+  scheduler.textContent=states[data.scheduler]||'Scheduler status unavailable';scheduler.dataset.state=data.scheduler||'unknown';
+  const n=Number(data.unread)||0,items=Array.isArray(data.items)?data.items:[];
+  feed={...data,unread:n,total:Number.isFinite(Number(data.total))?Number(data.total):items.length,items};
+  badge.textContent=n>99?'99+':String(n);badge.hidden=n===0;bell.setAttribute('aria-label','Notifications'+(n?' ('+n+' unread)':''));
+  el('hr-count-all').textContent=String(feed.total);el('hr-count-unread').textContent=String(n);
+  readAll.disabled=n===0;
+  const ids=new Set(items.map(x=>String(x.id)));
+  if(baseline&&items.some(x=>x.unread&&!baseline.has(String(x.id))))showToast(items.filter(x=>x.unread&&!baseline.has(String(x.id))).length);
+  baseline=ids;draw();
  }
  function pushUI(){
-  toggle.textContent=enabled?'Disable':'Enable';toggle.disabled=busy||!available||!supported||(!enabled&&Notification.permission==='denied');
-  if(!available)pushState.textContent='Notification setup required';
-  else if(!supported)pushState.textContent='Not supported in this browser';
-  else if(Notification.permission==='denied')pushState.textContent='Blocked in browser settings';
-  else pushState.textContent=enabled?'Enabled on this device':'Not enabled on this device';
+  el('hr-toggle-label').textContent=enabled?'Disable':'Enable';toggle.setAttribute('aria-pressed',String(enabled));
+  const denied=supported&&Notification.permission==='denied';
+  toggle.disabled=busy||!available||!supported||(!enabled&&denied);
+  let state='off',title='Not enabled on this device',detail='Enable and allow browser notifications to receive background alerts.';
+  if(!available){state='checking';title='Notifications unavailable';detail='Check the notification setup or sign in again.';}
+  else if(!supported){state='blocked';title='Push is unavailable in this browser';detail='Use a regular supported browser profile over HTTPS.';}
+  else if(denied){state='blocked';title='Blocked in browser settings';detail='Exit Incognito. In Chrome, open Site settings for MyRecords, set Notifications to Allow, then reload.';}
+  else if(enabled&&Notification.permission==='granted'){state='on';title='Enabled on this device';detail='Permission granted and device registered. Delivery depends on the scheduler and browser.';}
+  else if(enabled){state='blocked';title='Browser permission required';detail='Allow notifications in Site settings or disable this registration.';}
+  if(busy){state='checking';title='Updating device';detail='Checking your browser push registration.';}
+  el('hr-device-status').dataset.state=state;pushState.textContent=title;el('hr-push-detail').textContent=detail;
  }
+ allFilter.addEventListener('click',()=>{filter='all';draw();});
+ unreadFilter.addEventListener('click',()=>{filter='unread';draw();});
  async function checkDevice(){
   if(!supported||deviceChecked)return;
   deviceChecked=true;
@@ -52,13 +82,13 @@ document.addEventListener('DOMContentLoaded',()=>{
  async function refresh(){
   if(loading||stopped)return;loading=true;
   try{const data=await api();available=true;render(data);await checkDevice();}
-  catch(e){available=false;el('hr-scheduler-state').textContent='Push scheduler status unavailable.';el('hr-scheduler-state').dataset.state='unknown';badge.hidden=true;list.replaceChildren();readAll.disabled=true;message.hidden=false;message.textContent=e.message||'Notifications unavailable.';}
+  catch(e){available=false;feed=null;renderedKey='';el('hr-scheduler-state').textContent='Scheduler status unavailable';el('hr-scheduler-state').dataset.state='unknown';badge.hidden=true;el('hr-count-all').textContent='—';el('hr-count-unread').textContent='—';list.replaceChildren();readAll.disabled=true;feedNote.hidden=true;emptyState('Unable to load notifications',e.message||'Notifications unavailable.');}
   finally{loading=false;pushUI();}
  }
  bell.addEventListener('click',()=>{panel.hidden=!panel.hidden;bell.setAttribute('aria-expanded',String(!panel.hidden));if(!panel.hidden)refresh();});
  document.addEventListener('click',e=>{if(!root.contains(e.target))close();});
  root.addEventListener('keydown',e=>{if(e.key==='Escape'){close();bell.focus();}});
- readAll.addEventListener('click',async()=>{readAll.disabled=true;try{await api('read_all');}catch(e){message.hidden=false;message.textContent=e.message;}await refresh();});
+ readAll.addEventListener('click',async()=>{readAll.disabled=true;try{await api('read_all');}catch(e){emptyState('Unable to mark notifications read',e.message);return;}await refresh();});
  function bytes(s){const b=atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4));return Uint8Array.from(b,c=>c.charCodeAt(0));}
  toggle.addEventListener('click',async()=>{
   if(busy||!available||!supported)return;busy=true;pushUI();
@@ -76,9 +106,9 @@ document.addEventListener('DOMContentLoaded',()=>{
     await api('subscribe',{endpoint:subscription.endpoint,public_key:key.public_key});enabled=true;
    }
    busy=false;pushUI();
-  }catch(e){busy=false;pushUI();pushState.textContent=e.message||'Unable to change browser push.';}
+  }catch(e){busy=false;pushUI();el('hr-device-status').dataset.state='blocked';pushState.textContent='Unable to update push';el('hr-push-detail').textContent=e.message||'Check browser permissions and try again.';}
  });
  refresh();setInterval(()=>{if(!document.hidden)refresh();},15000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
- window.addEventListener('focus',refresh);
+ window.addEventListener('focus',()=>{deviceChecked=false;refresh();});
 });

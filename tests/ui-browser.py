@@ -18,7 +18,16 @@ with sync_playwright() as p:
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.route("**/index.php?page=email_usage", lambda r: r.fulfill(json={"status":"daily","limit":300,"used":4,"remaining":296,"checked_at":1796083200}))
-        page.route("**/index.php?page=hr_notifications", lambda r: r.fulfill(json={"status":"ok","unread":1,"items":[{"id":"123","reference":"MR-2026-000123","period":"Q3 2026","status":"Pending","created_at":"2026-12-01 12:00:00","unread":True}]}))
+        fixture = [{"id":"123","reference":"MR-2026-000123","period":"Q3 2026","status":"Pending","created_at":"2026-12-01 12:00:00","unread":True},{"id":"122","reference":"MR-2026-000122","period":"Q3 2026","status":"Completed","created_at":"2026-12-01 11:00:00","unread":False}]
+        def notifications(route):
+            if route.request.method == "POST" and "op=read_all" in (route.request.post_data or ""):
+                for item in fixture:
+                    item["unread"] = False
+                route.fulfill(json={"status":"ok"})
+            else:
+                unread = [item for item in fixture if item["unread"]]
+                route.fulfill(json={"status":"ok","scheduler":"active","total":len(fixture),"unread":len(unread),"items":fixture,"unread_items":unread})
+        page.route("**/index.php?page=hr_notifications", notifications)
         for name in names:
             page.goto(f"{base}/{name}.html", wait_until="networkidle")
             assert page.locator("#main-content").count() == 1, name
@@ -28,6 +37,22 @@ with sync_playwright() as p:
                 assert page.locator("#hr-notification-panel").is_visible()
                 assert page.get_by_text("MR-2026-000123 · Q3 2026 · Pending", exact=True).is_visible()
                 assert page.locator("#hr-read-all").is_enabled()
+                assert page.locator("#hr-count-all").inner_text() == "2"
+                assert page.locator("#hr-count-unread").inner_text() == "1"
+                assert page.locator(".hr-notification-item").count() == 2
+                page.locator("#hr-filter-unread").click()
+                assert page.locator(".hr-notification-item").count() == 1
+                page.locator("#hr-filter-all").click()
+                assert page.locator(".hr-notification-item").count() == 2
+                panel = page.locator("#hr-notification-panel")
+                bounds = panel.bounding_box()
+                assert bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= width + 1
+                page.screenshot(path=str(screens / f"notifications-{width}.png"))
+                page.locator("#hr-read-all").click()
+                page.get_by_role("button", name="Notifications", exact=True).wait_for()
+                page.locator("#hr-filter-unread").click()
+                page.get_by_text("You’re all caught up", exact=True).wait_for()
+                page.screenshot(path=str(screens / f"notifications-empty-{width}.png"))
                 page.keyboard.press("Escape")
                 assert not page.locator("#hr-notification-panel").is_visible()
             if name == "employee-portal":
@@ -110,6 +135,12 @@ with sync_playwright() as p:
                 assert not page.locator("#hr-nav").is_visible()
             if name in ["dashboard", "sources", "quarterly", "manual", "unmatched", "resolve", "employee-portal", "login", "notice", "employee-no-period", "submitted"]:
                 page.screenshot(path=str(screens / f"{name}-{width}.png"), full_page=True)
+        page.goto(f"{base}/email-preview.html", wait_until="networkidle")
+        assert page.get_by_text("HR VERIFIED", exact=False).is_visible()
+        assert page.get_by_text("78.5%", exact=True).is_visible()
+        assert page.locator('img[alt="RS8"]').evaluate("(e) => e.complete && e.naturalWidth > 0")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Email overflows on mobile"
+        page.screenshot(path=str(screens / f"email-preview-{width}.png"), full_page=True)
         assert not errors, errors
         page.close()
     browser.close()
