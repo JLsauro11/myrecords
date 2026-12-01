@@ -11,7 +11,7 @@ function check_field(string $name,string $label,bool $checked=false,string $valu
 function text_area(string $name,string $label,bool $required=false): void {echo '<label class="field"><span>'.h($label).($required?' *':'').'</span><textarea name="'.h($name).'" maxlength="500" rows="3"'.($required?' required':'').'></textarea></label>';}
 function badge_state(string $s): string {return '<span class="pill state-'.h($s).'">'.h(state_text($s)).'</span>';}
 function start_page(string $title,?array $u=null,string $active=''): void {
- echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'.h($title).' | RS8 MyRecords</title><link rel="stylesheet" href="/assets/style.css?v=1.3.0"><script defer src="/assets/app.js?v=1.3.0"></script></head><body>';
+ echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'.h($title).' | RS8 MyRecords</title><link rel="stylesheet" href="/assets/style.css?v=1.3.1"><script defer src="/assets/app.js?v=1.3.1"></script></head><body>';
  if($u&&$u['type']==='staff'){
   echo '<div class="shell"><aside class="sidebar"><div class="brand"><span class="logo">RS8</span><div><strong>MyRecords</strong><small>HR Administration</small></div></div><nav>';
   $menu=['dashboard'=>'Dashboard','requests'=>'Records Requests'];
@@ -26,7 +26,7 @@ function start_page(string $title,?array $u=null,string $active=''): void {
  }
  if(isset($_SESSION['flash'])){$f=$_SESSION['flash'];unset($_SESSION['flash']);echo '<div role="status" class="notice '.h($f['type']).'">'.h($f['message']).'</div>';}
 }
-function finish_page(?array $u=null): void {echo '<footer>RS8 MyRecords &middot; Confidential HR records &middot; v1.3.0</footer></main>'.($u&&$u['type']==='staff'?'</div>':'').'</body></html>';}
+function finish_page(?array $u=null): void {echo '<footer>RS8 MyRecords &middot; Confidential HR records &middot; v1.3.1</footer></main>'.($u&&$u['type']==='staff'?'</div>':'').'</body></html>';}
 function heading(string $title,string $subtitle=''): void {echo '<div class="heading"><h1>'.h($title).'</h1>'.($subtitle!==''?'<p>'.h($subtitle).'</p>':'').'</div>';}
 function empty_state(string $text): void {echo '<div class="empty">'.h($text).'</div>';}
 function view_error(string $message,?array $u=null): void {start_page('Notice',$u);echo '<section class="card narrow">';heading('MyRecords notice',$message);echo link_to('home','Return to portal',[],'primary');echo '</section>';finish_page($u);}

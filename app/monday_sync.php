@@ -88,14 +88,14 @@ function monday_sync_panel(bool $settings=false): void {
   $summary=decoded($s['summary_json']);$c=$summary['results']??[];
   echo '<p class="muted sync-result">Last successful result: '.h($summary['count']??0).' source employees &middot; '.h($c['create']??0).' added &middot; '.h($c['update']??0).' updated &middot; '.h($c['email_changed']??0).' email changes &middot; '.h($c['review']??0).' need review</p>';
  }
- if($auto&&!$heartbeat)echo '<p class="muted">Configure the Hostinger PHP cron job to run app/cron_monday_employees.php every five minutes. Sync Now remains available.</p>';
+ if($auto&&!$heartbeat)echo '<p class="muted">Configure the Hostinger PHP cron job to run app/cron_monday_employees.php every minute. Sync Now remains available.</p>';
  echo '<div class="sync-actions">';
  begin_form('monday_sync_now');end_form('Sync Now');
  if(!$settings)echo link_to('employee_sync','Sync Settings / Preview',[],'secondary');
  echo '</div>';
  if($settings){
   echo '<hr><p class="muted">Auto Sync requires a server cron job. Changing a linked employee email in Monday updates the registered address, clears the old Google binding and requires new verification of pending requests. Only authorized HR staff should edit the source email.</p>';
-  begin_form('monday_sync_set_mode','filters');select_field('sync_mode','Sync mode',['manual'=>'Manual Sync','automatic'=>'Auto Sync (every 5 minutes)'],$auto?'automatic':'manual',true);end_form('Save mode','secondary');
+  begin_form('monday_sync_set_mode','filters');select_field('sync_mode','Sync mode',['manual'=>'Manual Sync','automatic'=>'Auto Sync (every 1 minute)'],$auto?'automatic':'manual',true);end_form('Save mode','secondary');
  }
  echo '</section>';
 }
