@@ -10,14 +10,15 @@ try{
  $c=config();db()->query('SELECT id FROM employees LIMIT 1');
  $page=is_string($_GET['page']??null)?$_GET['page']:'home';
  if($_SERVER['REQUEST_METHOD']==='POST'){handle_post();}
- if($page==='oauth_start'){oauth_start(($_GET['mode']??'')==='staff'?'staff':'employee',isset($_GET['id'])?ident($_GET['id']):0);}
+ if($page==='oauth_start'){oauth_start(($_GET['mode']??'')==='staff'?'staff':'employee');}
  if($page==='oauth_callback'){oauth_callback();}
  $u=identity();
  switch($page){
  case 'home':if($u)go($u['type']==='staff'?'dashboard':'new');view_home();break;
  case 'new':view_new(require_identity('employee'));break;
- case 'history':view_history(require_identity('employee'));break;
- case 'release':$id=ident($_GET['id']??null);if(!$u||$u['type']!=='employee'){view_home($id);break;}view_release($u,$id);break;
+ case 'submitted':view_submitted(require_identity('employee'));break;
+ case 'history':require_identity('employee');go('new');
+ case 'release':http_response_code(410);view_error('Records are now released by email only. Contact HR if you received an older portal link.',$u);break;
  case 'dashboard':view_dashboard(require_identity('staff'));break;
  case 'requests':view_requests(require_identity('staff'));break;
  case 'request':view_request(require_identity('staff'),ident($_GET['id']??null));break;

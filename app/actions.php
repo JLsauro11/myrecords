@@ -64,60 +64,76 @@ function submit_request(): never {
   $e=one('SELECT * FROM employees WHERE id=? FOR UPDATE',[$u['id']]);
   if(!$e||!active_employee($e)||$e['email']!==$u['email']||(int)$e['access_version']!==(int)$u['access_version'])fail('Your account has changed. Sign in again.');
   if(!one('SELECT 1 FROM periods WHERE report_year=? AND quarter=? AND is_open=1 FOR UPDATE',[$y,$q]))fail('This reporting period is not available.');
-  if(one("SELECT id FROM requests WHERE employee_id=? AND report_year=? AND quarter=? AND request_hash=? AND status IN ('pending','processing','for_approval','email_failed')",[$u['id'],$y,$q,$hash]))fail('An identical request is already being processed. Check My Requests.');
-  query('INSERT INTO requests(employee_id,report_year,quarter,requested,request_hash,submitted_email,consent_version) VALUES(?,?,?,?,?,?,?)',[$u['id'],$y,$q,json($keys),$hash,$e['email'],'1.0']);
+  if(one("SELECT id FROM requests WHERE employee_id=? AND report_year=? AND quarter=? AND request_hash=? AND status IN ('pending','processing','for_approval','email_failed')",[$u['id'],$y,$q,$hash]))fail('An identical request is already being processed. Contact HR if you need an update.');
+  query('INSERT INTO requests(employee_id,report_year,quarter,requested,request_hash,submitted_email,consent_version) VALUES(?,?,?,?,?,?,?)',[$u['id'],$y,$q,json($keys),$hash,$e['email'],'1.1']);
   $id=(int)db()->lastInsertId();audit('request_submitted',(int)$u['id'],$id);return $id;
  });
- flash('Request successfully submitted. HR will verify your records.');go('history');
+ $_SESSION['submission_receipt']=reference(['id'=>$id,'report_year'=>$y]);go('submitted');
 }
-function process_request(string $act): never {
- $u=require_identity('staff',['admin','processor']);$id=ident($_POST['id']??null);
- transactional(function()use($u,$id,$act){
-  [$r,$e]=locked_request($id);assert_state($r,['pending','processing']);
-  if($act==='start'){query("UPDATE requests SET status='processing' WHERE id=?",[$id]);audit('processing_started',(int)$e['id'],$id);return;}
-  if(!active_employee($e))fail('Employee account is not active. Verify the masterlist.');
-  if(($_POST['verified']??'')!=='yes')fail('Confirm identity, email and record accuracy.');
-  $values=values_input(decoded($r['requested']),true);
-  query("UPDATE requests SET status='for_approval',snapshot=?,verified_email=?,verified_version=?,processed_by=?,approved_by=NULL,remarks=NULL WHERE id=?",[json($values),$e['email'],$e['access_version'],$u['id'],$id]);
-  audit('records_verified',(int)$e['id'],$id,['fields'=>array_keys($values)]);
- });
- flash($act==='start'?'Request processing started.':'Records verified and submitted for approval.');go('request',['id'=>$id]);
+// All authorized HR processing/approval roles can perform the single-step release.
+// Hold the employee and request locks until SMTP accepts or fails; completed requests
+// cannot be submitted again by double-clicking the verification button.
+function release_identity(array $e): void {
+ if(!active_employee($e)||empty($e['google_sub']))fail('Employee must have an active, matched Google account before release.');
+ if((int)$e['access_version']!==ident($_POST['access_version']??null))fail('Employee email or access changed. Refresh and reverify before sending.');
+ if(($_POST['verified']??'')!=='yes')fail('Confirm the employee identity, current registered email and record accuracy.');
 }
-function send_request(): never {
- $u=require_identity('staff',['admin','approver']);$id=ident($_POST['id']??null);
- $result=transactional(function()use($u,$id){
-  [$r,$e]=locked_request($id);assert_state($r,['for_approval','email_failed']);
-  if(!active_employee($e)||$r['verified_email']!==$e['email']||(int)$r['verified_version']!==(int)$e['access_version']||!$r['snapshot'])fail('Employee identity changed. HR must revalidate the request.');
-  $values=decoded($r['snapshot']);if(count($values)!==count(decoded($r['requested']))||array_diff(decoded($r['requested']),array_keys($values)))fail('The record snapshot is incomplete.');
-  if(($_POST['approved']??'')!=='yes')fail('Confirm final review before sending.');
-  query('UPDATE requests SET approved_by=? WHERE id=?',[$u['id'],$id]);
-  // Lock identity through SMTP acceptance to prevent concurrent email changes.
-  audit('release_approved',(int)$e['id'],$id);
+function send_verified_request(): never {
+ $u=require_identity('staff',['admin','processor','approver']);$id=ident($_POST['id']??null);
+ $retry=field('action',40)==='retry_email';
+ $result=transactional(function()use($u,$id,$retry){
+  [$r,$e]=locked_request($id);
+  assert_state($r,$retry?['email_failed']:['pending','processing','for_approval']);
+  release_identity($e);
+  if($retry){
+   if($r['verified_email']!==$e['email']||(int)$r['verified_version']!==(int)$e['access_version'])fail('Employee identity changed. HR must revalidate the request.');
+   validated_snapshot($r);
+   audit('email_retry',(int)$e['id'],$id);
+  }else{
+   $values=values_input(decoded($r['requested']),true);
+   $r['snapshot']=json($values);
+   validated_snapshot($r);
+   // Verification and approval are one authorized action; no new approval queue.
+   query("UPDATE requests SET snapshot=?,verified_email=?,verified_version=?,processed_by=?,approved_by=?,remarks=NULL WHERE id=?",[$r['snapshot'],$e['email'],$e['access_version'],$u['id'],$u['id'],$id]);
+   audit('records_verified',(int)$e['id'],$id,['fields'=>array_keys($values)]);
+   audit('release_approved',(int)$e['id'],$id,['mode'=>'single_step']);
+  }
   try{send_release_email($e['email'],$r);}catch(Throwable $err){
-   query("UPDATE requests SET status='email_failed',remarks='Email service could not confirm acceptance. HR may retry.' WHERE id=?",[$id]);
+   query("UPDATE requests SET status='email_failed',remarks='Email acceptance could not be confirmed. Check Brevo logs before retrying.' WHERE id=?",[$id]);
    audit('email_failed',(int)$e['id'],$id);return false;
   }
   query("UPDATE requests SET status='completed',sent_at=CURRENT_TIMESTAMP,remarks=NULL WHERE id=?",[$id]);
-  audit('email_accepted',(int)$e['id'],$id,['recipient'=>$e['email']]);return true;
+  audit('email_accepted',(int)$e['id'],$id,['recipient'=>$e['email'],'mode'=>'records_in_email']);
+  audit('records_email_accepted',(int)$e['id'],$id,['recipient'=>$e['email']]);return true;
  });
- flash($result?'Records approved and email accepted by the mail server.':'Email not confirmed. Request remains Email Failed; check SMTP configuration and retry.',$result?'success':'error');go('request',['id'=>$id]);
+ flash($result?'Records verified, approved and sent to the registered email.':'Email acceptance was not confirmed. Check Brevo logs before retrying to avoid a duplicate email.',$result?'success':'error');go('request',['id'=>$id]);
+}
+// Old completed requests contain a portal link only. HR may explicitly send the
+// original approved snapshot once in the new email format; never auto-resend.
+function send_legacy_copy(): never {
+ require_identity('staff',['admin','processor','approver']);$id=ident($_POST['id']??null);
+ $result=transactional(function()use($id){
+  [$r,$e]=locked_request($id);assert_state($r,['completed']);release_identity($e);
+  if($r['verified_email']!==$e['email']||(int)$r['verified_version']!==(int)$e['access_version'])fail('The registered account has changed since the original release. Ask the employee to submit a new request.');
+  if(one("SELECT id FROM audit_log WHERE request_id=? AND event='records_email_accepted' LIMIT 1",[$id]))fail('A records email has already been accepted for this request.');
+  validated_snapshot($r);
+  audit('legacy_email_requested',(int)$e['id'],$id);
+  try{send_release_email($e['email'],$r);}catch(Throwable $err){audit('legacy_email_failed',(int)$e['id'],$id);return false;}
+  audit('records_email_accepted',(int)$e['id'],$id,['recipient'=>$e['email'],'mode'=>'legacy_copy']);return true;
+ });
+ flash($result?'Original verified records sent by email. Historical completion is unchanged.':'Email acceptance was not confirmed. Check Brevo logs before trying again.',$result?'success':'error');go('request',['id'=>$id]);
 }
 function change_request(string $act): never {
- $id=ident($_POST['id']??null);$u=identity();if(!$u)fail('Sign in first.');
+ $u=require_identity('staff',['admin','processor','approver']);$id=ident($_POST['id']??null);
  $reason=field('reason',500);if(!$reason)fail('Enter a reason.');
- transactional(function()use($id,$act,$u,$reason){
+ transactional(function()use($id,$act,$reason){
   [$r,$e]=locked_request($id);
-  if($u['type']==='employee'){if(!active_employee($e)||(int)$e['access_version']!==(int)$u['access_version']||$e['email']!==$u['email'])fail('Your account changed. Sign in again.');if($act!=='cancel'||(int)$r['employee_id']!==(int)$u['id']||$r['status']!=='pending')fail('Only your own pending request can be cancelled.');}
-  else{
-   if(!in_array($u['role'],['admin','processor','approver'],true))fail('Not authorized.');
-   if($act==='return'&&!in_array($u['role'],['admin','approver'],true))fail('Not authorized.');
-   assert_state($r,$act==='return'?['for_approval','email_failed']:['pending','processing','for_approval','email_failed']);
-  }
+  assert_state($r,$act==='return'?['for_approval','email_failed']:['pending','processing','for_approval','email_failed']);
   $status=match($act){'return'=>'processing','reject'=>'rejected','cancel'=>'cancelled'};
   query('UPDATE requests SET status=?,remarks=?,snapshot=NULL,verified_email=NULL,verified_version=NULL,processed_by=NULL,approved_by=NULL WHERE id=?',[$status,$reason,$id]);
   audit('request_'.$act,(int)$e['id'],$id,['reason'=>$reason]);
  });
- flash('Request updated.');go($u['type']==='staff'?'request':'history',$u['type']==='staff'?['id'=>$id]:[]);
+ flash('Request updated.');go('request',['id'=>$id]);
 }
 function save_quarterly(): never {
  $u=require_identity('staff',['admin','processor']);$id=ident($_POST['employee_id']??null);[$y,$q]=period_input();$vals=values_input(array_keys(labels()),false);if(!$vals)fail('Enter at least one record value.');
@@ -161,8 +177,8 @@ function handle_post(): never {
  case 'employee_save':save_employee();
  case 'employee_import':import_employees();
  case 'employee_export':export_employees();
- case 'start':case 'verify':process_request($act);
- case 'send':send_request();
+ case 'verify_send':case 'retry_email':send_verified_request();
+ case 'legacy_copy':send_legacy_copy();
  case 'return':case 'reject':case 'cancel':change_request($act);
  case 'quarterly_save':save_quarterly();
  case 'period_save':save_period();

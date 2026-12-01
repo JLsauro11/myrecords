@@ -71,7 +71,7 @@ function labels(): array { return ['performance'=>'Performance Evaluation','abse
 function format_value(string $k,mixed $v): string { return (string)$v.match($k){'performance','incentives'=>'%','absences'=>' times','tardiness'=>' mins','minor','serious'=>' NOD',default=>''}; }
 function period_text(array $r): string { return 'Q'.$r['quarter'].' '.$r['report_year']; }
 function reference(array $r): string { return 'MR-'.$r['report_year'].'-'.str_pad((string)$r['id'],6,'0',STR_PAD_LEFT); }
-function state_text(string $s): string { return match($s){'for_approval'=>'For Approval','email_failed'=>'Email Failed',default=>ucfirst($s)}; }
+function state_text(string $s): string { return match($s){'for_approval'=>'Ready to release (legacy)','email_failed'=>'Email Failed',default=>ucfirst($s)}; }
 function period_input(): array {
  $y=field('year',4);$q=field('quarter',1);
  if(!preg_match('/^20[0-9]{2}$/',$y)||!in_array($q,['1','2','3','4'],true))fail('Select a valid reporting period.');
@@ -101,10 +101,10 @@ function http_json(string $url,?array $data=null,?string $token=null): array {
  if(!is_string($body)||$status!==200)fail('Google sign-in could not be verified. Please try again.');
  return json_decode($body,true,512,JSON_THROW_ON_ERROR);
 }
-function oauth_start(string $mode,int $returnId=0): never {
+function oauth_start(string $mode): never {
  $c=config();if(empty($c['google_client_id'])||empty($c['google_client_secret']))fail('Google sign-in is not configured. Contact HR.');
  $state=bin2hex(random_bytes(32));$verifier=bin2hex(random_bytes(48));$challenge=rtrim(strtr(base64_encode(hash('sha256',$verifier,true)),'+/','-_'),'=');
- $_SESSION['oauth']=['state'=>$state,'verifier'=>$verifier,'mode'=>$mode==='staff'?'staff':'employee','return_id'=>$returnId,'time'=>time()];
+ $_SESSION['oauth']=['state'=>$state,'verifier'=>$verifier,'mode'=>$mode==='staff'?'staff':'employee','time'=>time()];
  $params=['client_id'=>$c['google_client_id'],'redirect_uri'=>$c['base_url'].'/oauth-callback.php','response_type'=>'code','scope'=>'openid email profile','state'=>$state,'code_challenge'=>$challenge,'code_challenge_method'=>'S256','prompt'=>'select_account'];
  header('Location: https://accounts.google.com/o/oauth2/v2/auth?'.http_build_query($params),true,302);exit;
 }
@@ -132,6 +132,5 @@ function oauth_callback(): never {
  });
  session_regenerate_id(true);$_SESSION=[];$_SESSION['identity']=['type'=>$type,'id'=>(int)$row['id'],'email'=>$email,'sub'=>$g['sub'],'version'=>(int)$row['access_version'],'issued'=>time(),'last'=>time()];
  audit('login',$type==='employee'?(int)$row['id']:null);
- if($type==='employee'&&$o['return_id']>0)go('release',['id'=>$o['return_id']]);
  go($type==='staff'?'dashboard':'new');
 }
