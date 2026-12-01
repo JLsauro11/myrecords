@@ -1,5 +1,29 @@
 'use strict';
 document.addEventListener('DOMContentLoaded',()=>{
+ // Keep native select values and form validation; enhance only long lists.
+ for(const select of document.querySelectorAll('select[data-searchable]')){
+  const options=[...select.options];if(options.length<2)continue;
+  const root=document.createElement('div');root.className='search-select';
+  const trigger=document.createElement('button');trigger.type='button';trigger.className='search-select-trigger';trigger.setAttribute('aria-expanded','false');trigger.setAttribute('aria-label',(select.closest('label')?.textContent||'Select option').replace([...select.options].map(o=>o.textContent).join(''),'').trim()||'Select option');
+  const panel=document.createElement('div');panel.className='search-select-panel';panel.hidden=true;
+  const search=document.createElement('input');search.type='search';search.placeholder='Search options...';search.setAttribute('aria-label','Search options');search.autocomplete='off';
+  const list=document.createElement('div');list.className='search-select-options';
+  const refresh=()=>{trigger.textContent=select.selectedOptions[0]?.textContent||'Select an option';};
+  const close=()=>{panel.hidden=true;trigger.setAttribute('aria-expanded','false');};
+  function render(){list.replaceChildren();const terms=search.value.toLowerCase().trim().split(/\s+/);let count=0;for(const opt of options){if(opt.disabled||!terms.every(t=>opt.textContent.toLowerCase().includes(t)))continue;const b=document.createElement('button');b.type='button';b.className='search-option';b.textContent=opt.textContent;if(opt.selected)b.classList.add('selected');b.addEventListener('click',()=>{select.value=opt.value;select.dispatchEvent(new Event('change',{bubbles:true}));refresh();close();trigger.focus();});list.append(b);count++;}if(!count){const e=document.createElement('p');e.className='muted';e.textContent='No matching options';list.append(e);}}
+  select.closest('label').after(root);root.append(trigger,panel);panel.append(search,list);select.classList.add('native-enhanced');select.setAttribute('tabindex','-1');select.setAttribute('aria-hidden','true');
+  select.addEventListener('invalid',e=>{e.preventDefault();trigger.focus();trigger.classList.add('invalid');});
+  select.addEventListener('change',()=>{refresh();trigger.classList.remove('invalid');});
+  trigger.addEventListener('click',()=>{if(!panel.hidden){close();return;}panel.hidden=false;trigger.setAttribute('aria-expanded','true');search.value='';render();search.focus();});
+  search.addEventListener('input',render);
+  root.addEventListener('keydown',e=>{if(e.key==='Escape'){close();trigger.focus();}else if(e.key==='Enter'&&e.target===search){e.preventDefault();list.querySelector('button')?.focus();}else if(e.key==='ArrowDown'&&!panel.hidden){e.preventDefault();const buttons=[...list.querySelectorAll('button')];const i=buttons.indexOf(document.activeElement);buttons[Math.min(i+1,buttons.length-1)]?.focus();}else if(e.key==='ArrowUp'&&!panel.hidden){e.preventDefault();const buttons=[...list.querySelectorAll('button')];const i=buttons.indexOf(document.activeElement);if(i<=0)search.focus();else buttons[i-1].focus();}});
+  document.addEventListener('click',e=>{if(!root.contains(e.target))close();});root.addEventListener('focusout',e=>{if(e.relatedTarget&&!root.contains(e.relatedTarget))close();});refresh();
+ }
+ for(const wrap of document.querySelectorAll('[data-filter-table]')){
+  const rows=[...wrap.querySelectorAll('tbody tr')];const field=document.createElement('input');field.type='search';field.placeholder='Search employee or item...';field.className='table-search';field.setAttribute('aria-label','Search table');
+  const count=document.createElement('span');count.className='muted';const bar=document.createElement('div');bar.className='table-search-bar';bar.append(field,count);wrap.before(bar);
+  const filter=()=>{const terms=field.value.toLowerCase().trim().split(/\s+/);let n=0;for(const row of rows){row.hidden=!terms.every(t=>row.textContent.toLowerCase().includes(t));if(!row.hidden)n++;}count.textContent=n+' of '+rows.length+' rows';};field.addEventListener('input',filter);filter();
+ }
  const side=document.querySelector('.sidebar'),nav=document.getElementById('hr-nav'),toggle=document.querySelector('.nav-toggle');
  if(side&&nav&&toggle){side.dataset.navReady='true';toggle.addEventListener('click',()=>{const open=nav.classList.toggle('nav-open');toggle.setAttribute('aria-expanded',String(open));});}
  const monitor=document.getElementById('sync-monitor');
@@ -26,9 +50,11 @@ document.addEventListener('DOMContentLoaded',()=>{
  }
  for(const selectAll of document.querySelectorAll('[data-link-select-all]')){
   const boxes=[...selectAll.form.querySelectorAll('input[name="pair_ids[]"]')];
-  const update=()=>{selectAll.checked=boxes.length>0&&boxes.every(x=>x.checked);selectAll.indeterminate=boxes.some(x=>x.checked)&&!selectAll.checked;};
-  selectAll.addEventListener('change',()=>{boxes.forEach(x=>x.checked=selectAll.checked);update();});
-  boxes.forEach(x=>x.addEventListener('change',update));update();
+  const visible=()=>boxes.filter(x=>!x.closest('tr')?.hidden);
+  const count=document.createElement('span');count.className='muted';selectAll.closest('label').after(count);
+  const update=()=>{const shown=visible();selectAll.checked=shown.length>0&&shown.every(x=>x.checked);selectAll.indeterminate=shown.some(x=>x.checked)&&!selectAll.checked;count.textContent=boxes.filter(x=>x.checked).length+' selected (including hidden matches)';};
+  selectAll.addEventListener('change',()=>{visible().forEach(x=>x.checked=selectAll.checked);update();});
+  boxes.forEach(x=>x.addEventListener('change',update));selectAll.form.querySelector('.table-search')?.addEventListener('input',update);update();
  }
  const master=document.getElementById('select-all');
  const records=[...document.querySelectorAll('input[name="records[]"]')];

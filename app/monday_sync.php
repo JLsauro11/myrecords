@@ -50,7 +50,7 @@ function monday_sync_now(): never {
  require_identity('staff',['admin']);unset($_SESSION['monday_employee_preview']);
  try{$counts=monday_sync_run('manual');flash(monday_employee_sync_message($counts));}
  catch(DomainException $e){flash($e->getMessage(),'error');}
- go('employees');
+ go('employees',['tab'=>'sync']);
 }
 function monday_sync_set_mode(): never {
  require_identity('staff',['admin']);$mode=field('sync_mode',12);
