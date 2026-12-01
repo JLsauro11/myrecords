@@ -1,0 +1,55 @@
+"""Responsive and interaction checks for synthetic production-view renders."""
+import sys
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+root = Path(sys.argv[1])
+screens = root / "screenshots"
+screens.mkdir(exist_ok=True)
+base = "http://127.0.0.1:8792"
+names = ["dashboard", "sources", "quarterly", "employees", "sync", "profile",
+         "requests", "settings", "staff", "staff-add", "connect", "links",
+         "manual", "unmatched", "verified", "login", "employee-portal"]
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    for width, height in [(1440, 1000), (390, 844)]:
+        page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route("**/index.php?page=email_usage", lambda r: r.fulfill(json={"status":"daily","limit":300,"used":4,"remaining":296,"checked_at":1796083200}))
+        for name in names:
+            page.goto(f"{base}/{name}.html", wait_until="networkidle")
+            assert page.locator("#main-content").count() == 1, name
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), f"horizontal overflow: {name} {width}"
+            if name == "quarterly":
+                page.locator(".search-select-trigger").first.click()
+                page.locator(".search-select-panel input:visible").fill("REPORT, FIXTURE")
+                assert page.locator(".search-option:visible").count() == 1
+                page.locator(".search-option:visible").first.click()
+                assert page.locator("select[name=employee_id]").input_value() != ""
+            if name == "manual":
+                assert page.locator("select[name=item_id]").input_value() == "1000"
+            if name == "links":
+                assert page.locator("input[name='pair_ids[]']").count() > 0
+                submit = page.get_by_role("button", name="Verify selected links")
+                assert submit.is_disabled()
+                page.locator("[data-link-select-all]").check()
+                page.locator("input[name=confirmed]").check()
+                assert submit.is_enabled()
+            if name == "employee-portal":
+                submit = page.get_by_role("button", name="Submit records request")
+                assert submit.is_disabled()
+                page.locator("#select-all").check()
+                page.locator("input[name=consent]").check()
+                assert submit.is_enabled()
+            if name == "dashboard" and width == 390:
+                page.locator(".nav-toggle").click()
+                assert page.locator("#hr-nav").is_visible()
+                page.locator(".nav-toggle").click()
+                assert not page.locator("#hr-nav").is_visible()
+            if name in ["dashboard", "sources", "quarterly", "manual", "employee-portal", "login"]:
+                page.screenshot(path=str(screens / f"{name}-{width}.png"), full_page=True)
+        assert not errors, errors
+        page.close()
+    browser.close()
+print("Desktop/mobile layout, native selection, navigation and confirmation controls passed.")

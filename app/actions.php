@@ -144,7 +144,7 @@ function save_period(): never {
   if($open){if(!one('SELECT 1 FROM periods WHERE report_year=? AND quarter=? FOR UPDATE',[$y,$q]))fail('Create the period closed first, then configure its source.');monday_report_require_open_source($y,$q);}
   query('INSERT INTO periods(report_year,quarter,is_open) VALUES(?,?,?) ON DUPLICATE KEY UPDATE is_open=VALUES(is_open)',[$y,$q,$open]);audit('period_updated',null,null,['year'=>$y,'quarter'=>$q,'open'=>$open]);
  });
- flash('Reporting period saved.');go('settings');
+ flash('Reporting period saved.');if(($_POST['from']??'')==='reports')go('quarterly',['tab'=>'sources']);go('settings',['year'=>$y,'quarter'=>$q]);
 }
 function save_staff(): never {
  $u=require_identity('staff',['admin']);$id=field('id',16)===''?0:ident($_POST['id']);$email=email_value(field('email'));$role=field('role',20);$enabled=isset($_POST['enabled'])?1:0;

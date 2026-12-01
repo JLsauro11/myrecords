@@ -1,6 +1,6 @@
 # MyRecords — RS8 Employee Records Request Portal
 
-Version 1.6.0 (focused workspaces, searchable dropdowns and guided report setup; existing security rules retained).
+Version 2.0.0 (full application shell and workflow redesign; existing security rules retained).
 
 Existing installations: back up and deploy the new main commit. If not already done, run only database/upgrade-1.2.0.sql in the existing MyRecords database; it adds the employee mapping table and does not reset existing records. If not already applied, run database/upgrade-1.3.0.sql; it adds one sync-state table and never resets existing employee data. For 1.4.0 run database/upgrade-1.4.0.sql as well; the mapping table is additive. Existing private API configuration is unchanged. The optional new brevo_api_key setting enables account-credit monitoring; existing SMTP credentials remain unchanged. Back up before deploying. Old portal release links are disabled; existing completed requests remain in HR history and can receive a one-time email copy from HR if their verified email/access version still matches. No automatic resend.
 
@@ -99,3 +99,8 @@ Automatic background email retries, bulk updates, separate employee submission/r
 
 ## UX workflows (1.6.0)
 No database migration. Quarterly Records defaults to Employee records; Report sources is a separate tab. Source configuration is a stepwise board/columns flow followed by employee link review. Employee links are separate server-rendered tabs (suggested, manual, unmatched, verified); long review tables have local search and constrained scrolling. Searchable dropdowns preserve native form values and support keyboard navigation. Employee directory and sync, employee profile and history, and request review/actions/activity are separated. Existing identity confirmation and release rules are unchanged. Live desktop and mobile acceptance testing is still required.
+
+## Design refresh (2.0.0)
+Replaces the visual system with a light grouped navigation, workspace header, queue-first dashboard, compact email panel, quarterly source cards and guided report steps. Identity review has direct per-row edit/link/remove navigation with the same confirmation and validation rules. Employee request form has a separate identity summary, and Settings separates periods, integrations and safeguards. HR account creation/editing uses its own screen. All CSS and SVG icons are local; no external tracking or CDN. No new migration or configuration change. Existing cron, provider credentials, API and database business logic remain unchanged. Live acceptance testing is still necessary.
+
+Report setup can proceed directly from identity review to request availability; saving returns to Report sources. Row-level correction and removal lead to focused forms with preselected IDs. Required confirmations and selected records gate the corresponding submission buttons; backend validation is unchanged. CI renders synthetic production views and checks desktop/mobile layout and interactions without accessing live data.

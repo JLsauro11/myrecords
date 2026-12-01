@@ -217,18 +217,25 @@ function monday_report_save(): never {
  go('report_sources',isset($y,$q)?['year'=>$y,'quarter'=>$q,'board_id'=>$d['meta']['board']??'']:[]);
 }
 function monday_report_source_panel(array $u): void {
- echo '<section class="card"><div class="between"><div><h2>Incentive report sources</h2><p class="muted">One verified Monday board group per reporting period. No scheduled report polling.</p></div>';
- if($u['role']==='admin')echo link_to('report_sources','Configure report boards',[],'primary');
- echo '</div>';
- try{$rows=all('SELECT p.report_year,p.quarter,s.board_title,s.group_title FROM periods p LEFT JOIN monday_report_sources s ON s.report_year=p.report_year AND s.quarter=p.quarter ORDER BY p.report_year DESC,p.quarter DESC');}
- catch(PDOException $e){if($e->getCode()!=='42S02')throw $e;echo '<div class="notice">Run database/upgrade-1.4.0.sql in the existing database.</div></section>';return;}
- echo '<div class="table-wrap"><table><thead><tr><th>Period</th><th>Source</th><th>Group</th><th>Identity mapping</th></tr></thead><tbody>';
- foreach($rows as $r){$p=['year'=>$r['report_year'],'quarter'=>$r['quarter']];echo '<tr><td><strong>'.h(period_text($r)).'</strong></td><td>'.h($r['board_title']??'Not mapped').'</td><td>'.h($r['group_title']??'—').'</td><td>';
- if($r['board_title']!==null){$cfg=monday_report_config((int)$r['report_year'],(int)$r['quarter']);try{$n=monday_report_link_count($cfg);echo '<span class="pill '.($n?'state-completed':'state-pending').'">'.h($n).' verified</span> ';if($u['role']==='admin')echo '<div class="toolbar">'.link_to('report_links','Review links',$p,'primary').link_to('report_sources','Edit source',$p,'secondary').'</div>';}catch(DomainException $e){echo h($e->getMessage());}}
- else echo '<span class="pill state-pending">Not configured</span>'.($u['role']==='admin'?' '.link_to('report_sources','Connect',$p,'secondary'):'');
- echo '</td></tr>';}
-
- echo '</tbody></table></div></section>';
+ echo '<div class="between source-heading"><div><h2>Reporting periods</h2><p class="muted">Connect a source, verify employee links, then open requests.</p></div><div class="toolbar">';
+ if($u['role']==='admin')echo link_to('settings','Manage periods',[],'secondary').link_to('report_sources','Connect board',['step'=>'board'],'primary');
+ echo '</div></div>';
+ try{$rows=all('SELECT p.report_year,p.quarter,p.is_open,s.board_title,s.group_title FROM periods p LEFT JOIN monday_report_sources s ON s.report_year=p.report_year AND s.quarter=p.quarter ORDER BY p.report_year DESC,p.quarter DESC');}
+ catch(PDOException $e){if($e->getCode()!=='42S02')throw $e;echo '<section class="card"><div class="notice">Run database/upgrade-1.4.0.sql in the existing database.</div></section>';return;}
+ if(!$rows){echo '<section class="card">';ui_empty('No reporting periods','Create a reporting period in Settings first.','calendar');echo '</section>';return;}
+ echo '<div class="period-grid">';
+ foreach($rows as $r){
+  $p=['year'=>$r['report_year'],'quarter'=>$r['quarter']];$mapped=$r['board_title']!==null;$n=null;$error='';
+  if($mapped){try{$cfg=monday_report_config((int)$r['report_year'],(int)$r['quarter']);$n=monday_report_link_count($cfg);}catch(DomainException $e){$error=$e->getMessage();}}
+  echo '<article class="card period-card'.($mapped?' connected':'').'"><div class="period-card-top"><span class="period-icon">'.ui_icon('calendar').'</span><span class="pill '.($r['is_open']?'state-completed':'').'">'.($r['is_open']?'Requests open':'Requests closed').'</span></div><div class="period-title"><span class="overline">REPORTING PERIOD</span><h2>'.h(period_text($r)).'</h2></div><div class="period-source"><span class="source-dot'.($mapped?' linked':'').'"></span><div><strong>'.h($r['board_title']??'No board connected').'</strong><small>'.h($r['group_title']??'Connect a Monday incentive board').'</small></div></div>';
+  if($error!=='')echo '<div class="notice error">'.h($error).'</div>';
+  echo '<div class="period-metric"><span>Employee identity links</span><strong>'.($n===null?'—':number_format($n)).'</strong></div><div class="period-actions">';
+  if($u['role']==='admin'){
+   if($mapped){echo link_to('report_links','Review links',$p,'primary').link_to('report_sources','Edit source',$p+['step'=>'board'],'secondary');if($n>0)echo link_to('settings','Request availability',$p+['from'=>'reports'],'text-link');}
+   else echo link_to('report_sources','Connect source',$p+['step'=>'board'],'primary');
+  }else echo '<span class="muted">Source managed by HR administrator.</span>';
+  echo '</div></article>';
+ }echo '</div>';
 }
 function view_monday_report_sources(array $u): void {
  start_page('Incentive report sources',$u,'quarterly');heading('Monday Incentive Reports','Configure source boards dynamically for each year and quarter.');echo link_to('quarterly','← Back to report sources',['tab'=>'sources'],'text-link');$y=get_text('year',4)?:'2026';$q=get_text('quarter',1)?:'3';
@@ -236,25 +243,26 @@ function view_monday_report_sources(array $u): void {
  $cfg=null;try{$cfg=monday_report_config((int)$y,(int)$q);}catch(DomainException $e){echo '<section class="card"><div class="notice">'.h($e->getMessage()).'</div></section>';finish_page($u);return;}
  $board=get_text('board_id',20)?:($cfg['board_id']??($y==='2026'&&$q==='3'?'18435892408':''));
  $d=$_SESSION['monday_report_discovery']??null;$mapping=is_array($d)&&($d['actor']??null)===(string)$u['id']&&time()-($d['time']??0)<=900&&(int)$d['year']===(int)$y&&(int)$d['quarter']===(int)$q&&$d['meta']['board']===$board&&get_text('step',10)!=='board';
- echo '<div class="workflow-steps"><span class="'.(!$mapping?'current':'done').'">1 · Connect board</span><span class="'.($mapping?'current':'').'">2 · Map columns</span><span>3 · Verify employees</span><span>4 · Open period</span></div>';
- if(!$mapping){echo '<section class="card narrow"><h2>1. Load board structure</h2><p class="muted">Select a reporting period and enter the board ID from its Monday URL. Q3 2026 is prefilled from the supplied board; confirm the actual year before mapping.</p>';begin_form('monday_report_discover','stack');echo '<div class="two-col">';input_field('year','Year',$y,'number',true,'min="2000" max="2099"');select_field('quarter','Quarter',[1=>'Q1',2=>'Q2',3=>'Q3',4=>'Q4'],$q,true);echo '</div>';input_field('board_id','Monday board ID',$board,'text',true,'inputmode="numeric" maxlength="20"');end_form('Load board');echo '</section>';finish_page($u);return;}
+ ui_steps($mapping?2:1);
+ if(!$mapping){echo '<section class="card setup-card"><h2>Connect a report board</h2><p class="muted">Select a reporting period and enter the board ID from its Monday URL. Confirm the actual year and quarter before connecting.</p>';begin_form('monday_report_discover','stack');echo '<div class="two-col">';input_field('year','Year',$y,'number',true,'min="2000" max="2099"');select_field('quarter','Quarter',[1=>'Q1',2=>'Q2',3=>'Q3',4=>'Q4'],$q,true);echo '</div>';input_field('board_id','Monday board ID',$board,'text',true,'inputmode="numeric" maxlength="20"');end_form('Continue to column mapping');echo '</section>';finish_page($u);return;}
  $d=$_SESSION['monday_report_discovery']??null;
  if(!is_array($d)||$d['actor']!==(string)$u['id']||time()-$d['time']>900){unset($_SESSION['monday_report_discovery']);finish_page($u);return;}
  $meta=$d['meta'];$prior=monday_report_config($d['year'],$d['quarter']);$old=$prior&&$prior['board_id']===$meta['board']?decoded($prior['column_map']):[];
- echo '<section class="card narrow"><h2>2. Map Q'.h($d['quarter']).' '.h($d['year']).'</h2><p>'.h($meta['title']).' &middot; Board '.h($meta['board']).'</p><p class="muted">Select the actual source group and all six columns. Formula values use the API display value; unsupported or blank values are not converted to zero.</p>';begin_form('monday_report_save','stack');hidden('nonce',$d['nonce']);
+ echo '<section class="card setup-card"><h2>Map Q'.h($d['quarter']).' '.h($d['year']).'</h2><p>'.h($meta['title']).' &middot; Board '.h($meta['board']).'</p><p class="muted">Select the actual source group and all six columns. Formula values use the API display value; unsupported or blank values are not converted to zero.</p>';begin_form('monday_report_save','stack');hidden('nonce',$d['nonce']);
  $groupOptions=[''=>'Select group']+$meta['groups'];$defaultGroup=$prior&&$prior['board_id']===$meta['board']?$prior['group_id']:'';
  if($defaultGroup==='')foreach($meta['groups'] as $id=>$title)if(strcasecmp($title,'Q'.$d['quarter'].' List for Incentives')===0)$defaultGroup=$id;
  select_field('group_id','Incentive employee group',$groupOptions,$defaultGroup,true);
  $options=[''=>'Select column'];foreach($meta['columns'] as $id=>$c)if(monday_report_supported($c['type']))$options[$id]=$c['title'].' ('.$c['type'].')';
- foreach(labels() as $k=>$label){
+ echo '<div class="two-col mapping-grid">';foreach(labels() as $k=>$label){
   $default=$old[$k]['id']??'';
   if($default===''){$matches=[];foreach($meta['columns'] as $id=>$c)if(monday_report_supported($c['type'])&&strcasecmp(trim($c['title']),monday_report_titles()[$k])===0)$matches[]=$id;if(count($matches)===1)$default=$matches[0];}
   searchable_select('columns['.$k.']',$label,$options,$default,true);
  }
- check_field('confirmed','I verified the board, year, quarter, group and all column meanings against the actual incentive report.',false,'yes',true);end_form('Save & verify employees');echo '<p>'.link_to('report_sources','← Change board',['year'=>$y,'quarter'=>$q,'board_id'=>$board,'step'=>'board'],'text-link').'</p></section>';finish_page($u);
+ echo '</div>';check_field('confirmed','I verified the board, year, quarter, group and all column meanings against the actual incentive report.',false,'yes',true);end_form('Save & verify employees');echo '<p>'.link_to('report_sources','← Change board',['year'=>$y,'quarter'=>$q,'board_id'=>$board,'step'=>'board'],'text-link').'</p></section>';finish_page($u);
 }
 function monday_report_render_values(array $report,array $keys): void {
- echo '<div class="notice">Matched Monday employee: <strong>'.h($report['item_name']).'</strong><br>Live source values retrieved for review. No email has been sent.</div><div class="table-wrap"><table><thead><tr><th>Requested record</th><th>Monday value</th></tr></thead><tbody>';
- foreach($keys as $k)echo '<tr><td>'.h(labels()[$k]).'</td><td><strong>'.h(format_value($k,$report['values'][$k])).'</strong></td></tr>';
- echo '</tbody></table></div>';
+ echo '<div class="source-verified">'.ui_icon('link').'<div><strong>'.h($report['item_name']).'</strong><small>Live Monday source &middot; review only</small></div></div><div class="record-metrics">';
+ foreach($keys as $k)echo '<div class="record-metric"><span>'.h(labels()[$k]).'</span><strong>'.h(format_value($k,$report['values'][$k])).'</strong></div>';
+ echo '</div>';
+
 }

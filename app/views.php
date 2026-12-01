@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 defined('MYRECORDS') || exit;
+require_once __DIR__.'/ui.php';
 function link_to(string $page,string $label,array $params=[],string $class=''): string {return '<a class="'.h($class).'" href="'.h(route($page,$params)).'">'.h($label).'</a>';}
 function begin_form(string $action,string $class='',bool $upload=false): void {echo '<form method="post" class="'.h($class).'"'.($upload?' enctype="multipart/form-data"':'').'><input type="hidden" name="csrf" value="'.h(csrf()).'"><input type="hidden" name="action" value="'.h($action).'">';}
 function hidden(string $name,mixed $val): void {echo '<input type="hidden" name="'.h($name).'" value="'.h($val).'">';}
@@ -24,24 +25,27 @@ function check_field(string $name,string $label,bool $checked=false,string $valu
 function text_area(string $name,string $label,bool $required=false): void {echo '<label class="field"><span>'.h($label).($required?' *':'').'</span><textarea name="'.h($name).'" maxlength="500" rows="3"'.($required?' required':'').'></textarea></label>';}
 function badge_state(string $s): string {return '<span class="pill state-'.h($s).'">'.h(state_text($s)).'</span>';}
 function start_page(string $title,?array $u=null,string $active=''): void {
- echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'.h($title).' | RS8 MyRecords</title><link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=1.6.0"><link rel="stylesheet" href="/assets/style.css?v=1.6.0"><script defer src="/assets/app.js?v=1.6.0"></script></head><body>';
- if($u&&$u['type']==='staff'){
-  echo '<div class="shell"><aside class="sidebar"><div class="sidebar-head"><div class="brand"><span class="logo"><img src="/assets/rs8-logo.svg" alt="RS8" width="140" height="43"></span><div><strong>MyRecords</strong><small>HR Administration</small></div></div><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="hr-nav" aria-label="Toggle navigation"><span aria-hidden="true">☰</span></button></div><nav id="hr-nav" aria-label="HR navigation">';
-  $menu=['dashboard'=>'Dashboard','requests'=>'Records Requests'];
-  if(in_array($u['role'],['admin','processor'],true))$menu['quarterly']='Quarterly Records';
-  if($u['role']==='admin')$menu+=['employees'=>'Manage Employees','staff'=>'User Management','audit'=>'Audit Trail / Email Log','settings'=>'System Settings'];
-  $icons=['dashboard'=>'▦','requests'=>'▤','quarterly'=>'▥','employees'=>'◉','staff'=>'♙','audit'=>'≡','settings'=>'⚙'];foreach($menu as $p=>$l)echo '<a class="'.($active===$p?'nav-active':'').'" href="'.h(route($p)).'"'.($active===$p?' aria-current="page"':'').'><span class="nav-icon" aria-hidden="true">'.h($icons[$p]??'·').'</span><span>'.h($l).'</span></a>';
-  echo '</nav><div class="account"><small>'.h($u['email']).'</small><strong>'.h(ucfirst($u['role'])).'</strong>';begin_form('logout');end_form('Sign out','secondary');echo '</div></aside><main class="main">';
+ $staff=$u&&$u['type']==='staff';
+ echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#ffffff"><title>'.h($title).' | RS8 MyRecords</title><link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2.0.0"><link rel="stylesheet" href="/assets/style.css?v=2.0.0"><script defer src="/assets/app.js?v=2.0.0"></script></head><body class="'.($staff?'staff-app':'employee-app').'"><a class="skip-link" href="#main-content">Skip to content</a>';
+ if($staff){
+  $menu=['Workspace'=>['dashboard'=>'Overview','requests'=>'Records requests'],'People & records'=>[],'Administration'=>[]];
+  if(in_array($u['role'],['admin','processor'],true))$menu['People & records']['quarterly']='Quarterly records';
+  if($u['role']==='admin'){$menu['People & records']['employees']='Employees';$menu['Administration']=['staff'=>'User management','audit'=>'Audit & email log','settings'=>'Settings'];}
+  $sectionNames=['dashboard'=>'Overview','requests'=>'Records requests','quarterly'=>'Quarterly records','employees'=>'Employees','staff'=>'User management','audit'=>'Audit & email log','settings'=>'Settings'];
+  echo '<div class="shell"><aside class="sidebar"><div class="sidebar-head"><a class="brand" href="'.h(route('dashboard')).'">'.ui_brand().'</a><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="hr-nav" aria-label="Toggle navigation">'.ui_icon('menu').'</button></div><div class="workspace-label"><span class="workspace-emblem">'.ui_icon('shield').'</span><span><strong>HR workspace</strong><small>Internal access</small></span></div><nav id="hr-nav" aria-label="HR navigation">';
+  foreach($menu as $group=>$links){if(!$links)continue;echo '<div class="nav-group"><span class="nav-heading">'.h($group).'</span>';foreach($links as $p=>$label)echo '<a class="'.($active===$p?'nav-active':'').'" href="'.h(route($p)).'"'.($active===$p?' aria-current="page"':'').'>'.ui_icon($p).'<span>'.h($label).'</span>'.($active===$p?'<span class="nav-indicator"></span>':'').'</a>';echo '</div>';}
+  echo '</nav><div class="account"><div class="account-profile"><span class="avatar">'.h(strtoupper(substr((string)$u['email'],0,1))).'</span><div><strong>'.h(ucfirst($u['role'])).'</strong><small>'.h($u['email']).'</small></div></div>';begin_form('logout');echo '<button type="submit" class="signout">'.ui_icon('logout').' Sign out</button></form></div></aside><div class="app-workspace"><header class="app-header"><div class="breadcrumbs"><span>Workspace</span>'.ui_icon('chevron').'<strong>'.h($sectionNames[$active]??$title).'</strong></div><div class="header-context"><span class="header-date">'.ui_icon('calendar').h(date('D, M j, Y')).'</span><span class="secure-label">'.ui_icon('shield').' Confidential</span></div></header><main class="main" id="main-content">';
  }else{
-  echo '<header class="topbar"><a class="brand" href="/"><span class="logo"><img src="/assets/rs8-logo.svg" alt="RS8" width="140" height="43"></span><div><strong>RS8 MOTO CORP</strong><small>Employee Records Request Portal</small></div></a>';
+  echo '<header class="topbar"><a class="brand" href="/">'.ui_brand().'</a><div class="portal-header-actions"><span class="secure-label">'.ui_icon('shield').' Secure employee portal</span>';
   if($u){begin_form('logout');end_form('Sign out','secondary');}
-  echo '</header><main class="employee-main">';
+  echo '</div></header><main class="employee-main" id="main-content">';
  }
- if(isset($_SESSION['flash'])){$f=$_SESSION['flash'];unset($_SESSION['flash']);echo '<div role="status" class="notice '.h($f['type']).'">'.h($f['message']).'</div>';}
+ if(isset($_SESSION['flash'])){$f=$_SESSION['flash'];unset($_SESSION['flash']);echo '<div role="status" class="notice flash '.h($f['type']).'">'.ui_icon($f['type']==='error'?'alert':'check').'<span>'.h($f['message']).'</span></div>';}
 }
-function finish_page(?array $u=null): void {echo '<footer>RS8 MyRecords &middot; Confidential HR records &middot; v1.6.0</footer></main>'.($u&&$u['type']==='staff'?'</div>':'').'</body></html>';}
+function finish_page(?array $u=null): void {echo '<footer><span>RS8 MyRecords &middot; HR confidential</span><span>v2.0.0</span></footer></main>'.($u&&$u['type']==='staff'?'</div></div>':'').'</body></html>';}
 function heading(string $title,string $subtitle=''): void {echo '<div class="heading"><h1>'.h($title).'</h1>'.($subtitle!==''?'<p>'.h($subtitle).'</p>':'').'</div>';}
-function empty_state(string $text): void {echo '<div class="empty">'.h($text).'</div>';}
+function empty_state(string $text): void {ui_empty($text);}
+
 function view_error(string $message,?array $u=null): void {start_page('Notice',$u);echo '<section class="card narrow">';heading('MyRecords notice',$message);echo link_to('home','Return to portal',[],'primary');echo '</section>';finish_page($u);}
 function view_home(): void {
  start_page('Sign in');
@@ -50,16 +54,16 @@ function view_home(): void {
  finish_page();
 }
 function view_new(array $u): void {
- start_page('New request',$u,'new');heading('Request your records','Choose the reporting period and the information you need.');
+ start_page('New request',$u,'new');heading('Request your records','Select what you need. HR will send verified records directly to your email.');
  $periods=monday_report_open_periods($u);
- echo '<section class="card narrow"><div class="identity"><span class="checkmark">✓</span><div><strong>Registered Google account matched</strong><small>'.h($u['email']).'</small></div></div><div class="readonly-grid"><div><small>FULL NAME</small><strong>'.h($u['full_name']).'</strong></div><div><small>DEPARTMENT / BUSINESS UNIT</small><strong>'.h($u['department']).'</strong></div></div>';
- if(!$periods){empty_state('No verified reporting period is currently available for your employee account. Contact HR.');echo '</section>';finish_page($u);return;}
+ echo '<div class="employee-request-layout"><aside class="card employee-profile-card"><span class="overline">YOUR ACCOUNT</span><div class="identity"><span class="checkmark">✓</span><div><strong>Registered Google account matched</strong><small>'.h($u['email']).'</small></div></div><div class="readonly-grid"><div><small>FULL NAME</small><strong>'.h($u['full_name']).'</strong></div><div><small>DEPARTMENT / BUSINESS UNIT</small><strong>'.h($u['department']).'</strong></div></div>';
+ echo '<div class="profile-note">'.ui_icon('mail').'<p>Records are delivered only to your registered email after HR verification.</p></div></aside><section class="card request-form-card"><h2>New records request</h2>';if(!$periods){ui_empty('No reporting periods available','Contact HR to confirm your eligible reporting periods.','calendar');echo '</section></div>';finish_page($u);return;}
  $periodOptions=[''=>'Select reporting period'];foreach($periods as $p)$periodOptions[$p['report_year'].':'.$p['quarter']]=period_text($p);
  begin_form('submit','stack');
- select_field('period','Reporting period',$periodOptions,'',true);echo '<p class="muted">Only open periods with a verified employee identity link are available.</p><hr><h2>Information requested</h2><label class="check select-all"><input type="checkbox" id="select-all"><span>Select all records</span></label><div class="records-list">';
+ select_field('period','Reporting period',$periodOptions,count($periods)===1?array_key_last($periodOptions):'',true);echo '<p class="muted">Only open periods with a verified employee identity link are available.</p><hr><h2>Choose records</h2><label class="check select-all"><input type="checkbox" id="select-all"><span>Select all records</span></label><div class="records-list">';
  foreach(labels() as $k=>$label)check_field('records[]',$label,false,$k);
- echo '</div><hr><div class="privacy"><strong>Data privacy and confidentiality</strong><p>Your identity, selected records and request history will be processed by authorized HR staff for verification and release. Only the requested information will be sent directly to your registered email. Email can be retained or forwarded by recipients; keep your account secure and do not share confidential records. HR retains an audit trail. Contact HR for corrections or privacy concerns.</p></div>';
- check_field('consent','I confirm that I am requesting my own records and acknowledge the privacy and confidentiality notice.',false,'yes',true);end_form('Submit records request');echo '</section>';finish_page($u);
+ echo '</div><hr><details class="privacy" open><summary>Data privacy and confidentiality</summary><p>Your identity, selected records and request history will be processed by authorized HR staff for verification and release. Only the requested information will be sent directly to your registered email. Email can be retained or forwarded by recipients; keep your account secure and do not share confidential records. HR retains an audit trail. Contact HR for corrections or privacy concerns.</p></details>';
+ check_field('consent','I confirm that I am requesting my own records and acknowledge the privacy and confidentiality notice.',false,'yes',true);end_form('Submit records request');echo '</section></div>';finish_page($u);
 }
 function view_submitted(array $u): void {
  $ref=$_SESSION['submission_receipt']??null;if(!is_string($ref))go('new');
@@ -76,11 +80,27 @@ function view_email_usage(): void {
  echo '<div id="usage-other" hidden></div><div class="usage-footer"><small id="usage-checked">No verified balance yet</small><small>Includes other systems using the same Brevo account. Refreshes automatically while open.</small></div><noscript><p class="muted">Enable JavaScript to check current email credits.</p></noscript></section>';
 }
 function view_dashboard(array $u): void {
- start_page('HR dashboard',$u,'dashboard');heading('HR Dashboard','Monitor requests and confidential records release.');
+ start_page('HR dashboard',$u,'dashboard');
  $counts=[];foreach(all('SELECT status,COUNT(*) AS n FROM requests GROUP BY status') as $r)$counts[$r['status']]=(int)$r['n'];
- $cards=['pending'=>'Pending','processing'=>'Processing','for_approval'=>'Ready to release (legacy)','email_failed'=>'Email failed','completed'=>'Completed'];
- echo '<div class="stats">';foreach($cards as $k=>$l)if($k!=='for_approval'||!empty($counts[$k]))echo '<a class="stat" href="'.h(route('requests',['status'=>$k])).'"><span>'.h($l).'</span><strong>'.($counts[$k]??0).'</strong></a>';echo '</div>';view_email_usage();echo '<section class="card"><div class="between"><h2>Recent requests</h2>'.link_to('requests','View all',[],'text-link').'</div>';
- request_table(all('SELECT r.*,e.full_name,e.department FROM requests r JOIN employees e ON e.id=r.employee_id ORDER BY r.id DESC LIMIT 12'));echo '</section>';finish_page($u);
+ $pending=$counts['pending']??0;$processing=$counts['processing']??0;$legacy=$counts['for_approval']??0;$failed=$counts['email_failed']??0;$completed=$counts['completed']??0;
+ echo '<div class="dashboard-intro"><div>';heading('Overview','Manage employee records and email releases from one workspace.');echo '</div><span class="period-label">'.ui_icon('calendar').h(date('F Y')).'</span></div>';
+ echo '<section class="overview-banner"><div><span class="overline">RECORDS OPERATIONS</span><h2>'.(($pending+$processing+$legacy+$failed)>0?'Your work queue is ready.':'You are all caught up.').'</h2><p>'.($pending+$processing+$legacy+$failed).' request(s) awaiting review, processing or email follow-up.</p>'.link_to('requests','Open request queue',[],'banner-button').'</div><div class="banner-metric"><span>Needs attention</span><strong>'.number_format($pending+$processing+$legacy+$failed).'</strong><span>Across all reporting periods</span></div></section>';
+ echo '<div class="section-heading"><h2>Request overview</h2><span>All-time totals</span></div><div class="stats dashboard-stats">';
+ ui_stat('Pending review',$pending,'clock','amber',route('requests',['status'=>'pending']),'Awaiting HR action');
+ ui_stat('Processing',$processing,'progress','blue',route('requests',['status'=>'processing']),'Under verification');
+ if($legacy)ui_stat('Ready to release',$legacy,'check','blue',route('requests',['status'=>'for_approval']));
+ ui_stat('Email failed',$failed,'alert','red',route('requests',['status'=>'email_failed']),'Check delivery logs');
+ ui_stat('Completed',$completed,'check','green',route('requests',['status'=>'completed']),'Released records');
+ echo '</div><div class="dashboard-columns"><section class="card recent-card"><div class="between"><div><span class="overline">ACTIVITY</span><h2>Recent requests</h2></div>'.link_to('requests','View all',[],'secondary').'</div>';
+ $rows=all('SELECT r.*,e.full_name,e.department FROM requests r JOIN employees e ON e.id=r.employee_id ORDER BY r.id DESC LIMIT 8');
+ if(!$rows)ui_empty('No requests yet','New employee submissions will appear here.');else request_table($rows);
+ echo '</section><div class="dashboard-rail">';view_email_usage();
+ echo '<section class="card quick-card"><div class="section-heading"><h2>Quick access</h2></div>';
+ $quick=['requests'=>['Request queue','Review and release records']];
+ if(in_array($u['role'],['admin','processor'],true))$quick['quarterly']=['Quarterly records','Look up employee records'];
+ if($u['role']==='admin')$quick+=['employees'=>['Employee directory','Manage access and profiles'],'settings'=>['Reporting periods','Manage request availability']];
+ foreach($quick as $p=>$q)echo '<a class="quick-link" href="'.h(route($p)).'"><span class="quick-icon">'.ui_icon($p).'</span><span><strong>'.h($q[0]).'</strong><small>'.h($q[1]).'</small></span>'.ui_icon('chevron').'</a>';
+ echo '</section></div></div>';finish_page($u);
 }
 function request_table(array $rows,bool $canDelete=false): void {
  if(!$rows){empty_state('No requests found.');return;}
@@ -111,7 +131,9 @@ function view_requests(array $u): void {
  if(in_array($quarter,['1','2','3','4'],true)){$where[]='r.quarter=?';$args[]=$quarter;}
  if($dept!==''){$where[]='e.department=?';$args[]=$dept;}
  $departments=[''=>'All departments'];foreach(all('SELECT DISTINCT department FROM employees ORDER BY department') as $d)$departments[$d['department']]=$d['department'];
- echo '<section class="card"><form method="get" class="filters">';hidden('page','requests');input_field('s','Search',$s);select_field('status','Status',$states,$status);input_field('year','Year',$year,'number',false,'min="2000" max="2099"');select_field('quarter','Quarter',[''=>'All',1=>'Q1',2=>'Q2',3=>'Q3',4=>'Q4'],$quarter);select_field('dept','Department',$departments,$dept);echo '<button class="secondary">Filter</button></form>';
+ $queueCounts=[];foreach(all('SELECT status,COUNT(*) AS n FROM requests GROUP BY status') as $r)$queueCounts[$r['status']]=(int)$r['n'];
+ echo '<nav class="queue-tabs" aria-label="Request queue">';foreach([''=>'All requests','pending'=>'Pending','processing'=>'Processing','email_failed'=>'Email failed','completed'=>'Completed'] as $key=>$label){$n=$key===''?array_sum($queueCounts):($queueCounts[$key]??0);echo '<a class="'.($status===$key?'selected':'').'" href="'.h(route('requests',['status'=>$key,'s'=>$s,'year'=>$year,'quarter'=>$quarter,'dept'=>$dept])).'"'.($status===$key?' aria-current="page"':'').'>'.h($label).'<span>'.number_format($n).'</span></a>';}echo '</nav>';
+ echo '<section class="card"><div class="between"><h2>Request inbox</h2>'.link_to('requests','Clear filters',[],'text-link').'</div><form method="get" class="filters">';hidden('page','requests');input_field('s','Search',$s);select_field('status','Status',$states,$status);input_field('year','Year',$year,'number',false,'min="2000" max="2099"');select_field('quarter','Quarter',[''=>'All',1=>'Q1',2=>'Q2',3=>'Q3',4=>'Q4'],$quarter);select_field('dept','Department',$departments,$dept);echo '<button class="secondary">Filter</button></form>';
  $rows=all('SELECT r.*,e.full_name,e.department FROM requests r JOIN employees e ON e.id=r.employee_id'.($where?' WHERE '.implode(' AND ',$where):'').' ORDER BY r.id DESC LIMIT '.($size+1).' OFFSET '.$offset,$args);
  request_table(array_slice($rows,0,$size),$u['role']==='admin');pagination('requests',$offset,$size,['s'=>$s,'status'=>$status,'year'=>$year,'quarter'=>$quarter,'dept'=>$dept],count($rows)>$size);echo '</section>';finish_page($u);
 }
@@ -177,7 +199,7 @@ function view_employees(array $u): void {
  $statuses=[''=>'All','Active'=>'Active','Resigned'=>'Resigned','Terminated'=>'Terminated','Archived'=>'Archived','no_email'=>'No email','disabled'=>'Access disabled'];
  if(in_array($status,['Active','Resigned','Terminated','Archived'],true)){$where[]='employment_status=?';$args[]=$status;}elseif($status==='no_email')$where[]='email IS NULL';elseif($status==='disabled')$where[]='enabled=0';
  $count=one('SELECT COUNT(*) AS total, COUNT(email) AS registered FROM employees');
- echo '<div class="stats"><div class="stat"><span>Total employees</span><strong>'.h($count['total']).'</strong></div><div class="stat"><span>Email registered</span><strong>'.h($count['registered']).'</strong></div><div class="stat"><span>No email</span><strong>'.((int)$count['total']-(int)$count['registered']).'</strong></div></div>';
+ echo '<div class="stats directory-stats">';ui_stat('Total employees',(int)$count['total'],'employees','neutral',route('employees'));ui_stat('Registered email',(int)$count['registered'],'check','green');ui_stat('Missing email',(int)$count['total']-(int)$count['registered'],'mail','amber',route('employees',['status'=>'no_email']));echo '</div>';
  echo '<section class="card"><div class="between"><h2>Employee masterlist</h2><div class="toolbar">'.link_to('employee','+ Add employee',[],'primary');begin_form('employee_export');end_form('Export','secondary');echo '</div></div><form method="get" class="filters">';hidden('page','employees');input_field('s','Search name, email or department',$s);select_field('status','Filter',$statuses,$status);echo '<button class="secondary">Search</button></form>';
  $rows=all('SELECT * FROM employees'.($where?' WHERE '.implode(' AND ',$where):'').' ORDER BY full_name,id LIMIT '.($size+1).' OFFSET '.$offset,$args);
  if(!$rows)empty_state('No matching employees. Add an employee or sync from Monday.com.');
@@ -204,10 +226,10 @@ function view_quarterly(array $u): void {
  workspace_tabs('quarterly',['records'=>'Employee records','sources'=>'Report sources'],$tab);
  if($tab==='sources'){monday_report_source_panel($u);finish_page($u);return;}
  $employees=[''=>'Select employee'];foreach(all('SELECT id,full_name,department FROM employees ORDER BY full_name') as $e)$employees[$e['id']]=$e['full_name'].' - '.$e['department'];
- $id=get_text('employee_id',16);$year=get_text('year',4)?:'2026';$quarter=get_text('quarter',1)?:'3';
- echo '<section class="card"><form method="get" class="filters">';hidden('page','quarterly');searchable_select('employee_id','Employee',$employees,$id,true);input_field('year','Year',$year,'number',true,'min="2000" max="2099"');select_field('quarter','Quarter',[1=>'Q1',2=>'Q2',3=>'Q3',4=>'Q4'],$quarter,true);echo '<button class="primary">Load records</button></form></section>';if($id==='')echo '<section class="card workspace-empty"><h2>Find quarterly records</h2><p>Select an employee and reporting period above to view the available records.</p></section>';
+ $id=get_text('employee_id',16);$year=get_text('year',4)?:date('Y');$quarter=get_text('quarter',1)?:'3';
+ echo '<section class="card lookup-card"><div class="between"><div><span class="overline">RECORD LOOKUP</span><h2>Find employee records</h2></div><span class="subtle-icon">'.ui_icon('search').'</span></div><form method="get" class="filters">';hidden('page','quarterly');searchable_select('employee_id','Employee',$employees,$id,true);input_field('year','Year',$year,'number',true,'min="2000" max="2099"');select_field('quarter','Quarter',[1=>'Q1',2=>'Q2',3=>'Q3',4=>'Q4'],$quarter,true);echo '<button class="primary">Load records</button></form></section>';if($id===''){echo '<section class="card workspace-empty">';ui_empty('Start with an employee','Search by name or department, then choose the year and quarter.','search');echo '</section>';}
  if($id!==''&&isset($employees[$id])&&preg_match('/^20\d{2}$/',$year)&&in_array($quarter,['1','2','3','4'],true)){
- echo '<section class="card narrow"><h2>'.h($employees[$id]).' &middot; Q'.h($quarter).' '.h($year).'</h2>';
+ echo '<section class="card record-result"><div class="between"><div><span class="overline">QUARTERLY RECORDS</span><h2>'.h($employees[$id]).'</h2></div><span class="period-label">Q'.h($quarter).' '.h($year).'</span></div>';
  try{
   $cfg=monday_report_config((int)$year,(int)$quarter);
   if($cfg){$employee=one('SELECT id,full_name FROM employees WHERE id=?',[$id]);if(!$employee)fail('Employee not found.');$report=monday_report_read($cfg,$employee,array_keys(labels()));echo '<p class="muted">Read-only source: '.h($cfg['board_title']).' / '.h($cfg['group_title']).'</p>';monday_report_render_values($report,array_keys(labels()));}
@@ -217,15 +239,30 @@ function view_quarterly(array $u): void {
  }finish_page($u);
 }
 function view_settings(array $u): void {
- start_page('Settings',$u,'settings');heading('System Settings','Open a reporting period only after its source and employee identity links are verified.');
- echo '<section class="card"><h2>Reporting periods</h2><div class="table-wrap"><table><thead><tr><th>Period</th><th>Employee requests</th></tr></thead><tbody>';foreach(all('SELECT * FROM periods ORDER BY report_year DESC,quarter DESC') as $p)echo '<tr><td>'.h(period_text($p)).'</td><td>'.($p['is_open']?'Open':'Closed').'</td></tr>';echo '</tbody></table></div></section><section class="card narrow"><h2>Add or update period</h2>';begin_form('period_save','stack');echo '<div class="two-col">';input_field('year','Year',date('Y'),'number',true,'min="2000" max="2099"');select_field('quarter','Quarter',[1=>'Q1',2=>'Q2',3=>'Q3',4=>'Q4'],4,true);echo '</div>';check_field('is_open','Allow employee requests');end_form('Save period');echo '</section><section class="card"><h2>Integrations</h2><p>Google OAuth and SMTP are configured in the private server configuration file. For Daily Email Usage, the administrator must set brevo_api_key from the same Brevo account as the SMTP login. No API key is displayed in the portal. Monday employee masterlist sync is available in Manage Employees. Configure Monday incentive board mappings in Quarterly Records.</p></section><section class="card"><h2>Operational safeguards</h2><div class="ops-grid"><div><strong>Monday access</strong><p class="muted">Restrict employee email and incentive source edits to authorized HR staff. Verify mailbox ownership before changing email. Review the audit trail after sync.</p></div><div><strong>Backup and recovery</strong><p class="muted">Use Hostinger database and private configuration backups, keep encrypted copies outside public_html, and verify restoration in an isolated database. Backup status is not monitored by MyRecords.</p></div></div></section>';finish_page($u);
+ start_page('Settings',$u,'settings');heading('Settings','Manage reporting availability, integrations and operational safeguards.');
+ $tab=workspace_tab(['periods','integrations','safeguards'],'periods');workspace_tabs('settings',['periods'=>'Reporting periods','integrations'=>'Integrations','safeguards'=>'Security & backup'],$tab);
+ if($tab==='periods'){
+  $editYear=get_text('year',4)?:date('Y');$editQuarter=get_text('quarter',1)?:'4';
+  if(!preg_match('/^20\d{2}$/D',$editYear)||!in_array($editQuarter,['1','2','3','4'],true)){$editYear=date('Y');$editQuarter='4';}
+  $edit=one('SELECT * FROM periods WHERE report_year=? AND quarter=?',[$editYear,$editQuarter]);
+  if(get_text('from',12)==='reports'){echo link_to('report_links','← Back to identity review',['year'=>$editYear,'quarter'=>$editQuarter],'text-link');ui_steps(4);}
+  echo '<div class="settings-grid"><section class="card"><div class="between"><div><h2>Reporting periods</h2><p class="muted">Open periods only after verifying report sources and employee links.</p></div>'.link_to('quarterly','Report sources',['tab'=>'sources'],'secondary').'</div><div class="table-wrap"><table><thead><tr><th>Period</th><th>Requests</th><th></th></tr></thead><tbody>';
+  foreach(all('SELECT * FROM periods ORDER BY report_year DESC,quarter DESC') as $p)echo '<tr><td><strong>'.h(period_text($p)).'</strong></td><td><span class="pill '.($p['is_open']?'state-completed':'').'">'.($p['is_open']?'Open':'Closed').'</span></td><td>'.link_to('settings','Manage',['year'=>$p['report_year'],'quarter'=>$p['quarter']],'secondary').'</td></tr>';
+  echo '</tbody></table></div></section><section class="card"><h2>'.($edit?'Manage period':'Create period').'</h2><p class="muted">New periods should be created closed first.</p>';begin_form('period_save','stack');if(get_text('from',12)==='reports')hidden('from','reports');echo '<div class="two-col">';input_field('year','Year',$editYear,'number',true,'min="2000" max="2099"');select_field('quarter','Quarter',[1=>'Q1',2=>'Q2',3=>'Q3',4=>'Q4'],$editQuarter,true);echo '</div>';check_field('is_open','Allow employee requests',(bool)($edit['is_open']??false));end_form('Save period');echo '</section></div>';
+ }elseif($tab==='integrations'){
+  echo '<div class="integration-grid"><section class="card"><span class="integration-icon">'.ui_icon('shield').'</span><h2>Google sign-in</h2><p class="muted">OAuth credentials are stored in the private server configuration.</p></section><section class="card"><span class="integration-icon">'.ui_icon('mail').'</span><h2>Brevo email</h2><p class="muted">SMTP and account usage API use private configuration. Current credits are available on Overview.</p>'.link_to('dashboard','View email usage',[],'secondary').'</section><section class="card"><span class="integration-icon">'.ui_icon('employees').'</span><h2>Monday employee sync</h2><p class="muted">Manage the employee masterlist connection and scheduler.</p>'.link_to('employees','Sync settings',['tab'=>'sync'],'secondary').'</section><section class="card"><span class="integration-icon">'.ui_icon('quarterly').'</span><h2>Monday incentive reports</h2><p class="muted">Manage source boards and identity links for each quarter.</p>'.link_to('quarterly','Report sources',['tab'=>'sources'],'secondary').'</section></div>';
+ }else{
+  echo '<div class="integration-grid"><section class="card"><span class="integration-icon">'.ui_icon('shield').'</span><h2>Monday access</h2><p>Restrict employee email and incentive source edits to authorized HR staff. Verify mailbox ownership before changing email. Review the audit trail after sync.</p>'.link_to('audit','Review audit log',[],'secondary').'</section><section class="card"><span class="integration-icon">'.ui_icon('audit').'</span><h2>Backup and recovery</h2><p>Use Hostinger database and private configuration backups, keep encrypted copies outside public_html, and verify restoration in an isolated database.</p><p class="muted">Backup status is not monitored by MyRecords.</p></section></div>';
+ }finish_page($u);
 }
 function view_staff(array $u): void {
- start_page('User management',$u,'staff');heading('User Management','Grant HR staff least-privilege access. Admin manages the whole portal. Processor and approver can both verify and release in one action; processor can also encode quarterly source records.');
- echo '<section class="card"><h2>HR accounts</h2><div class="table-wrap"><table><thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead><tbody>';foreach(all('SELECT id,email,role,enabled FROM staff ORDER BY id') as $s)echo '<tr><td>'.h($s['email']).'</td><td>'.h(ucfirst($s['role'])).'</td><td>'.($s['enabled']?'Enabled':'Disabled').'</td><td>'.((int)$s['id']===(int)$u['id']?'Current account':link_to('staff','Edit',['id'=>$s['id']],'secondary')).'</td></tr>';echo '</tbody></table></div></section>';
+ start_page('User management',$u,'staff');heading('User management','Manage authorized HR accounts and access levels.');
  $id=get_text('id',16);$edit=$id!==''?one('SELECT id,email,role,enabled FROM staff WHERE id=?',[ident($id)]):null;
  if($edit&&(int)$edit['id']===(int)$u['id'])$edit=null;
- echo '<section class="card narrow"><h2>'.($edit?'Edit HR account':'Add HR account').'</h2>';begin_form('staff_save','stack');hidden('id',$edit['id']??'');input_field('email','Google email',$edit['email']??'','email',true);select_field('role','Role',['admin'=>'Admin','processor'=>'HR Processor','approver'=>'HR Approver'],$edit['role']??'processor',true);check_field('enabled','Enable access',(bool)($edit['enabled']??true));end_form('Save HR account');echo '</section>';finish_page($u);
+ $form=$edit||get_text('mode',8)==='add';
+ if($form){echo link_to('staff','← Back to HR accounts',[],'text-link').'<section class="card narrow"><h2>'.($edit?'Edit HR account':'Add HR account').'</h2>';begin_form('staff_save','stack');hidden('id',$edit['id']??'');input_field('email','Google email',$edit['email']??'','email',true);select_field('role','Role',['admin'=>'Admin','processor'=>'HR Processor','approver'=>'HR Approver'],$edit['role']??'processor',true);check_field('enabled','Enable access',(bool)($edit['enabled']??true));end_form('Save HR account');echo '</section>';}
+ else{echo '<section class="card"><div class="between"><div><h2>HR accounts</h2><p class="muted">Grant only the permissions required for each role.</p></div>'.link_to('staff','+ Add HR account',['mode'=>'add'],'primary').'</div><div class="table-wrap"><table><thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead><tbody>';foreach(all('SELECT id,email,role,enabled FROM staff ORDER BY id') as $s)echo '<tr><td><strong>'.h($s['email']).'</strong></td><td>'.h(ucfirst($s['role'])).'</td><td><span class="pill '.($s['enabled']?'state-completed':'').'">'.($s['enabled']?'Enabled':'Disabled').'</span></td><td>'.((int)$s['id']===(int)$u['id']?'Current account':link_to('staff','Edit',['id'=>$s['id']],'secondary')).'</td></tr>';echo '</tbody></table></div></section>';}
+ finish_page($u);
 }
 function audit_table(array $rows): void {
  if(!$rows){empty_state('No activity recorded.');return;}

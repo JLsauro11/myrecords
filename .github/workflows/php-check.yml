@@ -60,6 +60,26 @@ jobs:
         env:
           MYRECORDS_DELETION_TEST: '1'
         run: php tests/monday-report-integration.php
+      - name: Render isolated UI fixtures
+        env:
+          MYRECORDS_DELETION_TEST: '1'
+        run: |
+          mkdir -p "$RUNNER_TEMP/myrecords-ui"
+          php tests/ui-render.php "$RUNNER_TEMP/myrecords-ui"
+          cp -r assets "$RUNNER_TEMP/myrecords-ui/"
+      - name: Browser layout and interaction checks
+        run: |
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
+          python3 -m http.server 8792 --bind 127.0.0.1 --directory "$RUNNER_TEMP/myrecords-ui" >/tmp/myrecords-ui-server.log 2>&1 &
+          python3 tests/ui-browser.py "$RUNNER_TEMP/myrecords-ui"
+      - name: Upload synthetic UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: myrecords-ui-screenshots
+          path: ${{ runner.temp }}/myrecords-ui/screenshots
+          if-no-files-found: ignore
       - name: Remove disposable configuration
         if: always()
         run: rm -f ../myrecords-config.php
