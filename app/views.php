@@ -11,7 +11,7 @@ function check_field(string $name,string $label,bool $checked=false,string $valu
 function text_area(string $name,string $label,bool $required=false): void {echo '<label class="field"><span>'.h($label).($required?' *':'').'</span><textarea name="'.h($name).'" maxlength="500" rows="3"'.($required?' required':'').'></textarea></label>';}
 function badge_state(string $s): string {return '<span class="pill state-'.h($s).'">'.h(state_text($s)).'</span>';}
 function start_page(string $title,?array $u=null,string $active=''): void {
- echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'.h($title).' | RS8 MyRecords</title><link rel="stylesheet" href="/assets/style.css?v=1.3.1"><script defer src="/assets/app.js?v=1.3.1"></script></head><body>';
+ echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'.h($title).' | RS8 MyRecords</title><link rel="stylesheet" href="/assets/style.css?v=1.4.0"><script defer src="/assets/app.js?v=1.4.0"></script></head><body>';
  if($u&&$u['type']==='staff'){
   echo '<div class="shell"><aside class="sidebar"><div class="brand"><span class="logo">RS8</span><div><strong>MyRecords</strong><small>HR Administration</small></div></div><nav>';
   $menu=['dashboard'=>'Dashboard','requests'=>'Records Requests'];
@@ -26,7 +26,7 @@ function start_page(string $title,?array $u=null,string $active=''): void {
  }
  if(isset($_SESSION['flash'])){$f=$_SESSION['flash'];unset($_SESSION['flash']);echo '<div role="status" class="notice '.h($f['type']).'">'.h($f['message']).'</div>';}
 }
-function finish_page(?array $u=null): void {echo '<footer>RS8 MyRecords &middot; Confidential HR records &middot; v1.3.1</footer></main>'.($u&&$u['type']==='staff'?'</div>':'').'</body></html>';}
+function finish_page(?array $u=null): void {echo '<footer>RS8 MyRecords &middot; Confidential HR records &middot; v1.4.0</footer></main>'.($u&&$u['type']==='staff'?'</div>':'').'</body></html>';}
 function heading(string $title,string $subtitle=''): void {echo '<div class="heading"><h1>'.h($title).'</h1>'.($subtitle!==''?'<p>'.h($subtitle).'</p>':'').'</div>';}
 function empty_state(string $text): void {echo '<div class="empty">'.h($text).'</div>';}
 function view_error(string $message,?array $u=null): void {start_page('Notice',$u);echo '<section class="card narrow">';heading('MyRecords notice',$message);echo link_to('home','Return to portal',[],'primary');echo '</section>';finish_page($u);}
@@ -116,9 +116,16 @@ function view_request(array $u,int $id): void {
  if(in_array($r['status'],['pending','processing','for_approval'],true)&&$canRelease){
   echo '<p class="muted">Confirm the employee identity and the requested record values. One action verifies, approves and emails these values directly to the current registered account.</p>';
   echo '<div class="notice">Release recipient: <strong>'.h($r['email']??'Not registered').'</strong><br>Record values will appear in the email itself. Verify the recipient carefully.</div>';
-  begin_form('verify_send','stack');hidden('id',$id);hidden('access_version',$r['access_version']);
-  echo '<div class="two-col">';value_fields($keys,$vals?:($source?decoded($source['record_values']):[]),true);echo '</div>';
-  check_field('verified','I confirm the employee identity, registered email and accuracy of the requested records.',false,'yes',true);end_form('Verify & Send Email');
+  try{
+   $cfg=monday_report_config((int)$r['report_year'],(int)$r['quarter']);
+   $report=$cfg?monday_report_read($cfg,$r,$keys):null;
+   if($cfg){echo '<p class="muted">Source: '.h($cfg['board_title']).' / '.h($cfg['group_title']).'</p>';monday_report_render_values($report,$keys);echo link_to('request','Refresh Monday values',['id'=>$id],'text-link');}
+   else echo '<div class="notice">No Monday report board is mapped for this period. Manual records mode.</div>';
+   begin_form('verify_send','stack');hidden('id',$id);hidden('access_version',$r['access_version']);
+   if($report){hidden('report_preview',monday_report_preview_key($r,$r,$report));echo '<p class="muted">Values are read-only and checked again against Monday before sending.</p>';}
+   else{echo '<div class="two-col">';value_fields($keys,$vals?:($source?decoded($source['record_values']):[]),true);echo '</div>';}
+   check_field('verified','I confirm the employee identity, registered email and accuracy of the requested records.',false,'yes',true);end_form('Verify & Send Email');
+  }catch(DomainException $err){echo '<div class="notice error">'.h($err->getMessage()).'</div><p class="muted">Release blocked until the source is available and the employee is uniquely matched.</p>'.link_to('request','Refresh Monday values',['id'=>$id],'secondary');}
  }elseif($vals){
   echo '<div class="table-wrap"><table><thead><tr><th>Requested record</th><th>Verified value</th></tr></thead><tbody>';foreach($keys as $k)echo '<tr><td>'.h(labels()[$k]).'</td><td><strong>'.h(format_value($k,$vals[$k]??'')).'</strong></td></tr>';echo '</tbody></table></div>';
   if($canRelease&&$r['status']==='email_failed'){
@@ -170,18 +177,23 @@ function view_employee(array $u,int $id): void {
  finish_page($u);
 }
 function view_quarterly(array $u): void {
- start_page('Quarterly records',$u,'quarterly');heading('Quarterly Records','Manually encode source data by employee and reporting period. Monday.com integration is reserved for a later phase.');
+ start_page('Quarterly records',$u,'quarterly');heading('Quarterly Records','View current Monday incentive records or manage unmapped manual periods.');monday_report_source_panel($u);
  $employees=[''=>'Select employee'];foreach(all('SELECT id,full_name,department FROM employees ORDER BY full_name') as $e)$employees[$e['id']]=$e['full_name'].' - '.$e['department'];
  $id=get_text('employee_id',16);$year=get_text('year',4)?:'2026';$quarter=get_text('quarter',1)?:'3';
  echo '<section class="card"><form method="get" class="filters">';hidden('page','quarterly');select_field('employee_id','Employee',$employees,$id,true);input_field('year','Year',$year,'number',true,'min="2000" max="2099"');select_field('quarter','Quarter',[1=>'Q1',2=>'Q2',3=>'Q3',4=>'Q4'],$quarter,true);echo '<button class="secondary">Load records</button></form></section>';
  if($id!==''&&isset($employees[$id])&&preg_match('/^20\d{2}$/',$year)&&in_array($quarter,['1','2','3','4'],true)){
- $r=one('SELECT record_values,updated_at FROM quarterly_records WHERE employee_id=? AND report_year=? AND quarter=?',[$id,$year,$quarter]);
- echo '<section class="card narrow"><h2>'.h($employees[$id]).' &middot; Q'.h($quarter).' '.h($year).'</h2><p class="muted">Use numbers only. Leave unavailable records blank; they cannot be released until verified. Saving replaces this period’s source values.</p>';begin_form('quarterly_save','stack');hidden('employee_id',$id);hidden('year',$year);hidden('quarter',$quarter);echo '<div class="two-col">';value_fields(array_keys(labels()),$r?decoded($r['record_values']):[],false);echo '</div>';end_form('Save quarterly records');echo '</section>';
+ echo '<section class="card narrow"><h2>'.h($employees[$id]).' &middot; Q'.h($quarter).' '.h($year).'</h2>';
+ try{
+  $cfg=monday_report_config((int)$year,(int)$quarter);
+  if($cfg){$employee=one('SELECT full_name FROM employees WHERE id=?',[$id]);if(!$employee)fail('Employee not found.');$report=monday_report_read($cfg,$employee,array_keys(labels()));echo '<p class="muted">Read-only source: '.h($cfg['board_title']).' / '.h($cfg['group_title']).'</p>';monday_report_render_values($report,array_keys(labels()));}
+  else{$r=one('SELECT record_values,updated_at FROM quarterly_records WHERE employee_id=? AND report_year=? AND quarter=?',[$id,$year,$quarter]);echo '<p class="muted">Unmapped period: enter manual source records. Leave unavailable values blank.</p>';begin_form('quarterly_save','stack');hidden('employee_id',$id);hidden('year',$year);hidden('quarter',$quarter);echo '<div class="two-col">';value_fields(array_keys(labels()),$r?decoded($r['record_values']):[],false);echo '</div>';end_form('Save quarterly records');}
+ }catch(DomainException $err){echo '<div class="notice error">'.h($err->getMessage()).'</div>';}
+ echo '</section>';
  }finish_page($u);
 }
 function view_settings(array $u): void {
  start_page('Settings',$u,'settings');heading('System Settings','Control available reporting periods. Open a quarter when HR is ready to process requests.');
- echo '<section class="card"><h2>Reporting periods</h2><div class="table-wrap"><table><thead><tr><th>Period</th><th>Employee requests</th></tr></thead><tbody>';foreach(all('SELECT * FROM periods ORDER BY report_year DESC,quarter DESC') as $p)echo '<tr><td>'.h(period_text($p)).'</td><td>'.($p['is_open']?'Open':'Closed').'</td></tr>';echo '</tbody></table></div></section><section class="card narrow"><h2>Add or update period</h2>';begin_form('period_save','stack');echo '<div class="two-col">';input_field('year','Year',date('Y'),'number',true,'min="2000" max="2099"');select_field('quarter','Quarter',[1=>'Q1',2=>'Q2',3=>'Q3',4=>'Q4'],4,true);echo '</div>';check_field('is_open','Allow employee requests');end_form('Save period');echo '</section><section class="card"><h2>Integrations</h2><p>Google OAuth and SMTP are configured in the private server configuration file. For Daily Email Usage, the administrator must set brevo_api_key from the same Brevo account as the SMTP login. No API key is displayed in the portal. Monday employee masterlist sync is available in Manage Employees. Quarterly records integration remains a later phase.</p></section>';finish_page($u);
+ echo '<section class="card"><h2>Reporting periods</h2><div class="table-wrap"><table><thead><tr><th>Period</th><th>Employee requests</th></tr></thead><tbody>';foreach(all('SELECT * FROM periods ORDER BY report_year DESC,quarter DESC') as $p)echo '<tr><td>'.h(period_text($p)).'</td><td>'.($p['is_open']?'Open':'Closed').'</td></tr>';echo '</tbody></table></div></section><section class="card narrow"><h2>Add or update period</h2>';begin_form('period_save','stack');echo '<div class="two-col">';input_field('year','Year',date('Y'),'number',true,'min="2000" max="2099"');select_field('quarter','Quarter',[1=>'Q1',2=>'Q2',3=>'Q3',4=>'Q4'],4,true);echo '</div>';check_field('is_open','Allow employee requests');end_form('Save period');echo '</section><section class="card"><h2>Integrations</h2><p>Google OAuth and SMTP are configured in the private server configuration file. For Daily Email Usage, the administrator must set brevo_api_key from the same Brevo account as the SMTP login. No API key is displayed in the portal. Monday employee masterlist sync is available in Manage Employees. Configure Monday incentive board mappings in Quarterly Records.</p></section>';finish_page($u);
 }
 function view_staff(array $u): void {
  start_page('User management',$u,'staff');heading('User Management','Grant HR staff least-privilege access. Admin manages the whole portal. Processor and approver can both verify and release in one action; processor can also encode quarterly source records.');

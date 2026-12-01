@@ -70,7 +70,9 @@ function release_identity(array $e): void {
 function send_verified_request(): never {
  $u=require_identity('staff',['admin','processor','approver']);$id=ident($_POST['id']??null);
  $retry=field('action',40)==='retry_email';
- $result=transactional(function()use($u,$id,$retry){
+ // Read Monday outside the write transaction, then revalidate the mapping and identity under locks.
+ $prepared=$retry?null:monday_report_prepare_release($id);
+ $result=transactional(function()use($u,$id,$retry,$prepared){
   [$r,$e]=locked_request($id);
   assert_state($r,$retry?['email_failed']:['pending','processing','for_approval']);
   release_identity($e);
@@ -79,12 +81,12 @@ function send_verified_request(): never {
    validated_snapshot($r);
    audit('email_retry',(int)$e['id'],$id);
   }else{
-   $values=values_input(decoded($r['requested']),true);
+   $values=monday_report_release_values($prepared,$r,$e);
    $r['snapshot']=json($values);
    validated_snapshot($r);
    // Verification and approval are one authorized action; no new approval queue.
    query("UPDATE requests SET snapshot=?,verified_email=?,verified_version=?,processed_by=?,approved_by=?,remarks=NULL WHERE id=?",[$r['snapshot'],$e['email'],$e['access_version'],$u['id'],$u['id'],$id]);
-   audit('records_verified',(int)$e['id'],$id,['fields'=>array_keys($values)]);
+   audit('records_verified',(int)$e['id'],$id,['fields'=>array_keys($values),'source'=>$prepared['report']?'monday':'manual','source_item'=>$prepared['report']['item_id']??null,'source_mapping'=>$prepared['config_key']]);
    audit('release_approved',(int)$e['id'],$id,['mode'=>'single_step']);
   }
   try{send_release_email($e['email'],$r);}catch(Throwable $err){
@@ -128,7 +130,8 @@ function save_quarterly(): never {
  $u=require_identity('staff',['admin','processor']);$id=ident($_POST['employee_id']??null);[$y,$q]=period_input();$vals=values_input(array_keys(labels()),false);if(!$vals)fail('Enter at least one record value.');
  transactional(function()use($u,$id,$y,$q,$vals){
   if(!one('SELECT id FROM employees WHERE id=? FOR UPDATE',[$id]))fail('Employee not found.');
-  if(!one('SELECT 1 FROM periods WHERE report_year=? AND quarter=?',[$y,$q]))fail('Create the period first in Settings.');
+  if(!one('SELECT 1 FROM periods WHERE report_year=? AND quarter=? FOR UPDATE',[$y,$q]))fail('Create the period first in Settings.');
+  if(monday_report_config($y,$q,true))fail('This reporting period uses Monday.com. Update the source board instead of manually saving values.');
   query('INSERT INTO quarterly_records(employee_id,report_year,quarter,record_values,updated_by) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE record_values=VALUES(record_values),updated_by=VALUES(updated_by)',[$id,$y,$q,json($vals),$u['id']]);
   audit('quarterly_records_saved',$id,null,['year'=>$y,'quarter'=>$q,'fields'=>array_keys($vals)]);
  });
@@ -176,6 +179,8 @@ function handle_post(): never {
  case 'verify_send':case 'retry_email':send_verified_request();
  case 'legacy_copy':send_legacy_copy();
  case 'return':case 'reject':case 'cancel':change_request($act);
+ case 'monday_report_discover':monday_report_discover();
+ case 'monday_report_save':monday_report_save();
  case 'quarterly_save':save_quarterly();
  case 'period_save':save_period();
  case 'staff_save':save_staff();

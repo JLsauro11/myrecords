@@ -8,6 +8,7 @@ require __DIR__.'/app/views.php';
 require __DIR__.'/app/email_usage.php';
 require __DIR__.'/app/monday_employees.php';
 require __DIR__.'/app/monday_sync.php';
+require __DIR__.'/app/monday_reports.php';
 require __DIR__.'/app/deletion.php';
 if(($_GET['page']??null)==='email_usage')email_usage_endpoint();
 ob_start();
@@ -32,6 +33,7 @@ try{
  case 'delete_review':view_deletion_review(require_identity('staff',['admin']));break;
  case 'employee':view_employee(require_identity('staff',['admin']),isset($_GET['id'])?ident($_GET['id']):0);break;
  case 'quarterly':view_quarterly(require_identity('staff',['admin','processor']));break;
+ case 'report_sources':view_monday_report_sources(require_identity('staff',['admin']));break;
  case 'settings':view_settings(require_identity('staff',['admin']));break;
  case 'staff':view_staff(require_identity('staff',['admin']));break;
  case 'audit':view_audit(require_identity('staff',['admin']));break;

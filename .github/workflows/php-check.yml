@@ -52,6 +52,10 @@ jobs:
         env:
           MYRECORDS_DELETION_TEST: '1'
         run: php tests/monday-sync-integration.php
+      - name: Test dynamic Monday incentive report sources
+        env:
+          MYRECORDS_DELETION_TEST: '1'
+        run: php tests/monday-report-integration.php
       - name: Remove disposable configuration
         if: always()
         run: rm -f ../myrecords-config.php
