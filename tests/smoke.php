@@ -6,6 +6,7 @@ require dirname(__DIR__).'/app/bootstrap.php';
 require dirname(__DIR__).'/app/smtp.php';
 require dirname(__DIR__).'/app/email_usage.php';
 require dirname(__DIR__).'/app/monday_employees.php';
+require dirname(__DIR__).'/app/monday_sync.php';
 require dirname(__DIR__).'/app/actions.php';
 require dirname(__DIR__).'/app/deletion.php';
 function check(bool $ok,string $message): void {if(!$ok)throw new RuntimeException($message);}
@@ -75,7 +76,20 @@ $link=[['board_id'=>'100','item_id'=>'1','employee_id'=>10]];
 $plan=monday_employee_plan($source,$local,$link);
 check($plan[0]['action']==='update','Existing stable item link updates profile');
 $changed=$source;$changed['rows'][0]['email']='changed@gmail.com';
-check(monday_employee_plan($changed,$local,$link)[0]['action']==='review','No automatic email change');
+check(monday_employee_plan($changed,$local,$link)[0]['action']==='update','Linked same-person email change applies');
+$blankLocal=$local;$blankLocal[0]['email']=null;
+check(monday_employee_plan($source,$blankLocal,$link)[0]['action']==='update','Fill previously missing email');
+$cleared=$source;$cleared['rows'][0]['email']='';
+$clearPlan=monday_employee_plan($cleared,$local,$link);
+check($clearPlan[0]['action']==='update'&&$clearPlan[0]['email']===null,'Cleared source email revokes registration');
+$invalid=$source;$invalid['rows'][0]['email']='jane@gmail.cm';
+$invalidPlan=monday_employee_plan($invalid,$local,$link);
+check($invalidPlan[0]['action']==='update'&&$invalidPlan[0]['email']===null,'Invalid source email revokes registration');
+$otherIdentity=$changed;$otherIdentity['rows'][0]['full_name']='DIFFERENT PERSON';
+check(monday_employee_plan($otherIdentity,$local,$link)[0]['action']==='review','Simultaneous substantive name and email changes require review');
+$existingEmail=$source;$existingEmail['rows'][0]['email']='local@gmail.com';
+check(monday_employee_plan($existingEmail,$local,$link)[0]['action']==='review','Email owned by another employee blocked');
+check(monday_sync_cron_active('2026-12-01 10:00:00',strtotime('2026-12-01 10:05:00'))&&!monday_sync_cron_active(null,time())&&!monday_sync_cron_active('2026-12-01 10:00:00',strtotime('2026-12-01 10:20:00')),'Cron heartbeat state');
 $conflict=$source;$conflict['rows'][0]['full_name']='DIFFERENT PERSON';
 check(monday_employee_plan($conflict,$local,[])[0]['action']==='review','No email-only identity match');
 $dupe=$source;$dupe['rows'][1]['email']='jane@gmail.com';
@@ -100,3 +114,7 @@ check(deletion_digest('requests',[5],$s)!==deletion_digest('requests',[6],$s),'D
 check(deletion_preview_valid(['kind'=>'requests','actor'=>'1','time'=>100],['id'=>1],700)&&!deletion_preview_valid(['kind'=>'requests','actor'=>'1','time'=>100],['id'=>2],100)&&!deletion_preview_valid(['kind'=>'requests','actor'=>'1','time'=>100],['id'=>1],701),'Preview bound to admin and expiry');
 check(!deletion_preview_valid(['kind'=>'employee','actor'=>'1','time'=>100],['id'=>1],100),'Stale employee deletion previews rejected');
 echo "Reviewed deletion checks passed.\n";
+
+$edit=['id'=>1,'full_name'=>'Fixture','department'=>'IT','email'=>'old@gmail.com','access_version'=>1,'enabled'=>1];
+$newEdit=$edit;$newEdit['email']='new@gmail.com';
+check(employee_edit_revision($edit)!==employee_edit_revision($newEdit),'Background email change invalidates stale employee edit form');

@@ -7,6 +7,7 @@ require __DIR__.'/app/actions.php';
 require __DIR__.'/app/views.php';
 require __DIR__.'/app/email_usage.php';
 require __DIR__.'/app/monday_employees.php';
+require __DIR__.'/app/monday_sync.php';
 require __DIR__.'/app/deletion.php';
 if(($_GET['page']??null)==='email_usage')email_usage_endpoint();
 ob_start();

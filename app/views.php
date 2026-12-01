@@ -11,7 +11,7 @@ function check_field(string $name,string $label,bool $checked=false,string $valu
 function text_area(string $name,string $label,bool $required=false): void {echo '<label class="field"><span>'.h($label).($required?' *':'').'</span><textarea name="'.h($name).'" maxlength="500" rows="3"'.($required?' required':'').'></textarea></label>';}
 function badge_state(string $s): string {return '<span class="pill state-'.h($s).'">'.h(state_text($s)).'</span>';}
 function start_page(string $title,?array $u=null,string $active=''): void {
- echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'.h($title).' | RS8 MyRecords</title><link rel="stylesheet" href="/assets/style.css?v=1.2.2"><script defer src="/assets/app.js?v=1.2.2"></script></head><body>';
+ echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'.h($title).' | RS8 MyRecords</title><link rel="stylesheet" href="/assets/style.css?v=1.3.0"><script defer src="/assets/app.js?v=1.3.0"></script></head><body>';
  if($u&&$u['type']==='staff'){
   echo '<div class="shell"><aside class="sidebar"><div class="brand"><span class="logo">RS8</span><div><strong>MyRecords</strong><small>HR Administration</small></div></div><nav>';
   $menu=['dashboard'=>'Dashboard','requests'=>'Records Requests'];
@@ -26,7 +26,7 @@ function start_page(string $title,?array $u=null,string $active=''): void {
  }
  if(isset($_SESSION['flash'])){$f=$_SESSION['flash'];unset($_SESSION['flash']);echo '<div role="status" class="notice '.h($f['type']).'">'.h($f['message']).'</div>';}
 }
-function finish_page(?array $u=null): void {echo '<footer>RS8 MyRecords &middot; Confidential HR records &middot; v1.2.2</footer></main>'.($u&&$u['type']==='staff'?'</div>':'').'</body></html>';}
+function finish_page(?array $u=null): void {echo '<footer>RS8 MyRecords &middot; Confidential HR records &middot; v1.3.0</footer></main>'.($u&&$u['type']==='staff'?'</div>':'').'</body></html>';}
 function heading(string $title,string $subtitle=''): void {echo '<div class="heading"><h1>'.h($title).'</h1>'.($subtitle!==''?'<p>'.h($subtitle).'</p>':'').'</div>';}
 function empty_state(string $text): void {echo '<div class="empty">'.h($text).'</div>';}
 function view_error(string $message,?array $u=null): void {start_page('Notice',$u);echo '<section class="card narrow">';heading('MyRecords notice',$message);echo link_to('home','Return to portal',[],'primary');echo '</section>';finish_page($u);}
@@ -144,14 +144,14 @@ function view_request(array $u,int $id): void {
  echo '<section class="card"><h2>Request activity</h2>';audit_table(all('SELECT * FROM audit_log WHERE request_id=? ORDER BY id DESC LIMIT 50',[$id]));echo '</section>';finish_page($u);
 }
 function view_employees(array $u): void {
- start_page('Manage employees',$u,'employees');heading('Manage Employees','Register employee emails and control portal access.');
+ start_page('Manage employees',$u,'employees');heading('Manage Employees','Synchronize the employee masterlist and control portal access.');monday_sync_panel();
  $s=get_text('s');$status=get_text('status');$offset=get_offset();$size=50;$args=[];$where=[];
  if($s!==''){$where[]='(full_name LIKE ? OR email LIKE ? OR department LIKE ? OR location LIKE ?)';$args=["%$s%","%$s%","%$s%","%$s%"];}
  $statuses=[''=>'All','Active'=>'Active','Resigned'=>'Resigned','Terminated'=>'Terminated','Archived'=>'Archived','no_email'=>'No email','disabled'=>'Access disabled'];
  if(in_array($status,['Active','Resigned','Terminated','Archived'],true)){$where[]='employment_status=?';$args[]=$status;}elseif($status==='no_email')$where[]='email IS NULL';elseif($status==='disabled')$where[]='enabled=0';
  $count=one('SELECT COUNT(*) AS total, COUNT(email) AS registered FROM employees');
  echo '<div class="stats"><div class="stat"><span>Total employees</span><strong>'.h($count['total']).'</strong></div><div class="stat"><span>Email registered</span><strong>'.h($count['registered']).'</strong></div><div class="stat"><span>No email</span><strong>'.((int)$count['total']-(int)$count['registered']).'</strong></div></div>';
- echo '<section class="card"><div class="between"><h2>Employee masterlist</h2><div class="filters">'.link_to('employee_sync','Sync from Monday.com',[],'primary').link_to('employee','+ Add employee',[],'secondary').'</div></div><form method="get" class="filters">';hidden('page','employees');input_field('s','Search name, email or department',$s);select_field('status','Filter',$statuses,$status);echo '<button class="secondary">Search</button></form>';
+ echo '<section class="card"><div class="between"><h2>Employee masterlist</h2><div class="filters">'.link_to('employee','+ Add employee',[],'secondary').'</div></div><form method="get" class="filters">';hidden('page','employees');input_field('s','Search name, email or department',$s);select_field('status','Filter',$statuses,$status);echo '<button class="secondary">Search</button></form>';
  $rows=all('SELECT * FROM employees'.($where?' WHERE '.implode(' AND ',$where):'').' ORDER BY full_name,id LIMIT '.($size+1).' OFFSET '.$offset,$args);
  if(!$rows)empty_state('No matching employees. Add an employee or sync from Monday.com.');
  else{echo '<div class="table-wrap"><table><thead><tr><th>Employee</th><th>Registered Google email</th><th>Employment</th><th>Portal access</th><th>Action</th></tr></thead><tbody>';foreach(array_slice($rows,0,$size) as $e)echo '<tr><td><strong>'.h($e['full_name']).'</strong><small>'.h($e['department']).'</small></td><td>'.h($e['email']??'Not registered').'</td><td>'.h($e['employment_status']).'</td><td>'.(active_employee($e)?'<span class="pill state-completed">Enabled</span>':'<span class="pill">Unavailable</span>').'</td><td>'.link_to('employee','Edit',['id'=>$e['id']],'secondary').'</td></tr>';echo '</tbody></table></div>';}
@@ -161,7 +161,7 @@ function view_employee(array $u,int $id): void {
  $e=$id?one('SELECT * FROM employees WHERE id=?',[$id]):['full_name'=>'','department'=>'','position'=>'','location'=>'','email'=>'','employment_status'=>'Active','enabled'=>1];
  if(!$e)fail('Employee not found.');
  start_page($id?'Edit employee':'Add employee',$u,'employees');echo link_to('employees','← Back to employees',[],'text-link');heading($id?'Edit employee':'Add employee',$id?$e['full_name']:'Register an authorized employee account.');
- echo '<section class="card narrow">';begin_form('employee_save','stack');hidden('id',$id?:'');echo '<div class="two-col">';
+ echo '<section class="card narrow">';begin_form('employee_save','stack');hidden('id',$id?:'');if($id)hidden('profile_revision',employee_edit_revision($e));echo '<div class="two-col">';
  input_field('full_name','Full name',$e['full_name'],'text',true,'maxlength="180"');input_field('department','Department / Business Unit',$e['department'],'text',true,'maxlength="120"');input_field('position','Position',$e['position'],'text',false,'maxlength="120"');input_field('location','Location',$e['location'],'text',false,'maxlength="120"');input_field('email','Registered Google email',$e['email'],'email',false,'maxlength="254"');select_field('employment_status','Employment status',array_combine(['Active','Resigned','Terminated','Archived'],['Active','Resigned','Terminated','Archived']),$e['employment_status'],true);echo '</div>';
  check_field('enabled','Enable employee portal access',(bool)$e['enabled']);
  if($id){echo '<div class="notice">Changing the registered email or access will invalidate old sessions and return pending requests to processing. Existing completed history is retained. Verify identity before saving.</div>';text_area('reason','Reason (required for email or access changes)');}

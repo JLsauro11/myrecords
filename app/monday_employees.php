@@ -104,7 +104,7 @@ function monday_employee_email(string $raw,array $domains): array {
  if($domain!=='gmail.com'&&!in_array($domain,$domains,true))return [null,'Unverified Google/Workspace domain; HR verification required'];
  return [$v,''];
 }
-// Pure planner, no changes to registered email or access of existing employees.
+// Pure planner. A stable item link is required for automatic registered email changes.
 function monday_employee_plan(array $source,array $locals,array $links): array {
  $board=$source['board'];$names=[];$emails=[];$byId=[];$linked=[];$owned=[];$sourceNames=[];$sourceEmails=[];$seenItems=[];
  foreach($locals as $e){
@@ -132,12 +132,15 @@ function monday_employee_plan(array $source,array $locals,array $links): array {
    $action='review';$reason='Duplicate name or email in Monday masterlist.';
   }elseif(isset($linked[$item])){
    if(!$existing){$action='review';$reason='Existing Monday mapping is invalid.';}
-   elseif(($existing['email']??null)!==$email||($raw!==''&&$email===null)){
-    $action='review';$reason='Registered email differs or needs verification. Review via Edit employee; no email or access change is automatic.';
-   }elseif(count(array_diff($nameMatches,[$id]))||count(array_diff($emailMatches,[$id]))){
-    $action='review';$reason='Name or email conflicts with another local employee.';
+   elseif(count(array_diff($nameMatches,[$id]))||count(array_diff($emailMatches,[$id]))){
+    $action='review';$reason='Name or email conflicts with another local employee. No conflicting change applied.';
+   }elseif($email!==null&&($existing['email']??null)!==$email&&monday_employee_name_key($existing['full_name'])!==$key){
+    $action='review';$reason='Name and email changed together. Verify identity before updating this linked item.';
    }else{
-    $action=($existing['full_name']===$r['full_name']&&$existing['department']===$r['department']&&$existing['position']===$r['position'])?'unchanged':'update';
+    $emailChanged=($existing['email']??null)!==$email;
+    $profileChanged=$existing['full_name']!==$r['full_name']||$existing['department']!==$r['department']||$existing['position']!==$r['position'];
+    $action=($emailChanged||$profileChanged)?'update':'unchanged';
+    if($emailChanged)$reason=$email===null?'Remove registered email; portal access unavailable. '.$warning:'Update registered email; previous Google binding and sessions revoked.';
    }
   }elseif($existing){
    if(isset($owned[$id])||$email===null||$existing['email']!==$email||count($emailMatches)!==1||count($nameMatches)!==1||$nameMatches[0]!==$id){
@@ -169,33 +172,44 @@ function monday_employee_preview(): never {
  }catch(DomainException $e){flash($e->getMessage(),'error');}
  go('employee_sync');
 }
+function monday_employee_apply(array $source,array $plan,string $mode): array {
+ if(!db()->inTransaction())throw new RuntimeException('Monday sync requires a transaction');
+ $counts=['create'=>0,'link'=>0,'update'=>0,'unchanged'=>0,'review'=>0,'local_only'=>0,'email_changed'=>0,'email_unavailable'=>0];
+ foreach($plan as $p){
+  $a=$p['action'];$counts[$a]++;$r=$p['source'];$id=$p['local_id'];
+  if($r!==null&&$p['email']===null)$counts['email_unavailable']++;
+  if($a==='create'){
+   query('INSERT INTO employees(full_name,company,department,position,location,email) VALUES(?,?,?,?,?,?)',[$r['full_name'],'Not specified',$r['department'],$r['position'],'',$p['email']]);
+   $id=(string)db()->lastInsertId();
+   query('INSERT INTO monday_employee_links(board_id,item_id,employee_id) VALUES(?,?,?)',[$source['board'],$r['item_id'],$id]);
+   audit('employee_monday_created',(int)$id,null,['board_id'=>$source['board'],'item_id'=>$r['item_id'],'mode'=>$mode]);
+  }elseif($a==='link'||$a==='update'){
+   $old=$p['local'];$emailChanged=$old['email']!==$p['email'];
+   if($emailChanged){
+    // The same employee ID survives. Old sessions, bindings and pending approval snapshots do not.
+    query('UPDATE employees SET full_name=?,department=?,position=?,email=?,google_sub=NULL,access_version=access_version+1 WHERE id=?',[$r['full_name'],$r['department'],$r['position'],$p['email'],$id]);
+    invalidate_employee((int)$id);$counts['email_changed']++;
+    audit('employee_email_changed',(int)$id,null,['old_email'=>$old['email'],'new_email'=>$p['email'],'reason'=>'Monday masterlist sync','mode'=>$mode,'item_id'=>$r['item_id']]);
+   }else{
+    query('UPDATE employees SET full_name=?,department=?,position=? WHERE id=?',[$r['full_name'],$r['department'],$r['position'],$id]);
+   }
+   if($a==='link')query('INSERT INTO monday_employee_links(board_id,item_id,employee_id) VALUES(?,?,?)',[$source['board'],$r['item_id'],$id]);
+   audit($a==='link'?'employee_monday_linked':'employee_monday_updated',(int)$id,null,['board_id'=>$source['board'],'item_id'=>$r['item_id'],'mode'=>$mode]);
+  }
+ }
+ audit('employee_monday_sync',null,null,['board_id'=>$source['board'],'count'=>count($source['rows']),'mode'=>$mode,'results'=>$counts]);
+ return $counts;
+}
+function monday_employee_sync_message(array $counts): string {
+ return 'Monday sync completed: '.$counts['create'].' added, '.$counts['link'].' linked, '.$counts['update'].' updated ('.$counts['email_changed'].' email changes), '.$counts['unchanged'].' unchanged, '.$counts['review'].' need review, '.$counts['local_only'].' local-only retained.';
+}
 function monday_employee_confirm(): never {
  $u=require_identity('staff',['admin']);$preview=$_SESSION['monday_employee_preview']??null;
  unset($_SESSION['monday_employee_preview']);
  try{
   if(!is_array($preview)||$preview['actor']!==(string)$u['id']||time()-$preview['time']>900||($_POST['confirmed']??'')!=='yes'||!is_string($_POST['preview_hash']??null)||!hash_equals($preview['hash'],$_POST['preview_hash']))fail('Preview expired or not confirmed. Run a new preview.');
-  $source=monday_employee_source(config());
-  $counts=transactional(function()use($source,$preview){
-   [$locals,$links]=monday_employee_local(true);$plan=monday_employee_plan($source,$locals,$links);
-   if(!hash_equals($preview['hash'],monday_employee_digest($source,$plan)))fail('Monday or local records changed since preview. Run a new preview before saving.');
-   $counts=['create'=>0,'link'=>0,'update'=>0,'unchanged'=>0,'review'=>0,'local_only'=>0];
-   foreach($plan as $p){
-    $a=$p['action'];$counts[$a]++;$r=$p['source'];$id=$p['local_id'];
-    if($a==='create'){
-     // Only four requested source fields are copied. Company/location are not read from Monday.
-     query('INSERT INTO employees(full_name,company,department,position,location,email) VALUES(?,?,?,?,?,?)',[$r['full_name'],'Not specified',$r['department'],$r['position'],'',$p['email']]);
-     $id=(string)db()->lastInsertId();
-     query('INSERT INTO monday_employee_links(board_id,item_id,employee_id) VALUES(?,?,?)',[$source['board'],$r['item_id'],$id]);
-     audit('employee_monday_created',(int)$id,null,['board_id'=>$source['board'],'item_id'=>$r['item_id']]);
-    }elseif($a==='link'||$a==='update'){
-     query('UPDATE employees SET full_name=?,department=?,position=? WHERE id=?',[$r['full_name'],$r['department'],$r['position'],$id]);
-     if($a==='link')query('INSERT INTO monday_employee_links(board_id,item_id,employee_id) VALUES(?,?,?)',[$source['board'],$r['item_id'],$id]);
-     audit($a==='link'?'employee_monday_linked':'employee_monday_updated',(int)$id,null,['board_id'=>$source['board'],'item_id'=>$r['item_id']]);
-    }
-   }
-   audit('employee_monday_sync',null,null,['board_id'=>$source['board'],'count'=>count($source['rows']),'results'=>$counts]);return $counts;
-  });
-  flash('Monday sync completed: '.$counts['create'].' added, '.$counts['link'].' linked, '.$counts['update'].' updated, '.$counts['unchanged'].' unchanged, '.$counts['review'].' need review, '.$counts['local_only'].' local-only retained.');
+  $counts=monday_sync_run('reviewed',$preview);
+  flash(monday_employee_sync_message($counts));
  }catch(DomainException $e){flash($e->getMessage(),'error');go('employee_sync');}
  go('employees');
 }
@@ -203,8 +217,8 @@ function monday_employee_cancel(): never {
  require_identity('staff',['admin']);unset($_SESSION['monday_employee_preview']);go('employees');
 }
 function view_monday_employee_sync(array $u): void {
- start_page('Monday employee sync',$u,'employees');heading('Sync Employees from Monday.com','Review the employee masterlist before applying changes.');
- echo link_to('employees','← Back to employees',[],'text-link');
+ start_page('Monday employee sync',$u,'employees');heading('Sync Employees from Monday.com','Manage automatic updates, run an immediate sync or review proposed changes.');
+ echo link_to('employees','← Back to employees',[],'text-link');monday_sync_panel(true);
  echo '<section class="card"><div class="between"><div><h2>Monday.com masterlist</h2><p class="muted">Read-only source: employee name, designation, department and email. Subitems and other HR columns are excluded.</p></div></div>';
  begin_form('monday_employee_preview');end_form('Preview sync');echo '</section>';
  $p=$_SESSION['monday_employee_preview']??null;
@@ -212,7 +226,7 @@ function view_monday_employee_sync(array $u): void {
  $counts=array_count_values(array_column($p['plan'],'action'));$labels=['create'=>'New','link'=>'Link existing','update'=>'Update','unchanged'=>'Unchanged','review'=>'Needs review','local_only'=>'Local only'];
  echo '<section class="card"><div class="between"><h2>'.h($p['group']).' &middot; '.h($p['count']).' source employees</h2><small class="muted">'.h(date('M j, g:i A',$p['time'])).' PHT</small></div><div class="stats">';
  foreach($labels as $a=>$label)echo '<div class="stat"><span>'.h($label).'</span><strong>'.h($counts[$a]??0).'</strong></div>';
- echo '</div><p class="muted">Review every proposed new account and verify email ownership. Existing registered emails, employment status and access are never changed by sync. Conflicts are skipped. New employees with missing or unsupported email are saved without login access. Local-only records remain unchanged.</p>';
+ echo '</div><p class="muted">Monday is the source for the four profile fields. Linked email changes revoke old Google bindings and sessions and return pending requests to processing. Invalid or missing email removes registration. Conflicting rows are skipped. Employment status, access setting and local-only records are retained. Review email ownership in Monday before changing it.</p>';
  echo '<div class="table-wrap"><table><thead><tr><th>Employee / Monday item</th><th>Designation / Department</th><th>Source email</th><th>Result / Review</th></tr></thead><tbody>';
  foreach($p['plan'] as $entry){
   $r=$entry['source']??$entry['local'];$a=$entry['action'];$local=$entry['local'];
@@ -223,7 +237,7 @@ function view_monday_employee_sync(array $u): void {
  }
  echo '</tbody></table></div>';
  if(($counts['create']??0)+($counts['link']??0)+($counts['update']??0)>0){
-  begin_form('monday_employee_confirm','stack');hidden('preview_hash',$p['hash']);check_field('confirmed','I reviewed the proposed changes and verified the identities and registered emails of new/linked accounts.',false,'yes',true);end_form('Apply reviewed sync');
+  begin_form('monday_employee_confirm','stack');hidden('preview_hash',$p['hash']);check_field('confirmed','I reviewed the proposed changes, including registered email changes, and verified employee identities.',false,'yes',true);end_form('Apply reviewed sync');
  }
  begin_form('monday_employee_cancel');end_form('Cancel / clear preview','secondary');echo '</section>';finish_page($u);
 }

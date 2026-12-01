@@ -19,6 +19,12 @@ function employee_input(): array {
  if(!$name||!$department||!in_array($status,['Active','Resigned','Terminated','Archived'],true))fail('Complete employee name, department and status.');
  return [$name,$department,field('position',120),field('location',120),email_value(field('email'),true),$status,isset($_POST['enabled'])?1:0];
 }
+// Reject stale edit forms after background sync changes an employee profile.
+function employee_edit_revision(array $row): string {
+ $fields=['id','full_name','department','position','location','email','employment_status','enabled','access_version','updated_at'];
+ $snapshot=[];foreach($fields as $key)$snapshot[$key]=$row[$key]??null;
+ return hash('sha256',json($snapshot));
+}
 function save_employee(): never {
  require_identity('staff',['admin']);$data=employee_input();$id=field('id',16)===''?0:ident($_POST['id']);
  transactional(function()use($id,$data){
@@ -27,6 +33,7 @@ function save_employee(): never {
    audit('employee_created',(int)db()->lastInsertId());return;
   }
   $old=one('SELECT * FROM employees WHERE id=? FOR UPDATE',[$id]);if(!$old)fail('Employee not found.');
+  if(!hash_equals(employee_edit_revision($old),field('profile_revision',64)))fail('Employee information changed after this form was opened. Reopen the employee and review the latest data before saving.');
   $emailChanged=$old['email']!==$data[4];
   $accessChanged=$emailChanged||$old['employment_status']!==$data[5]||(int)$old['enabled']!==$data[6];
   $reason=field('reason',500);if($accessChanged&&$reason==='')fail('Enter a reason for changing email or access.');
@@ -160,6 +167,8 @@ function handle_post(): never {
  case 'request_delete_preview':preview_deletion('requests');
  case 'deletion_confirm':confirm_deletion();
  case 'deletion_cancel':cancel_deletion();
+ case 'monday_sync_now':monday_sync_now();
+ case 'monday_sync_set_mode':monday_sync_set_mode();
  case 'monday_employee_preview':monday_employee_preview();
  case 'monday_employee_confirm':monday_employee_confirm();
  case 'monday_employee_cancel':monday_employee_cancel();
