@@ -15,7 +15,7 @@ jobs:
       - name: Smoke checks
         run: php tests/smoke.php
       - name: JavaScript syntax checks
-        run: node --check assets/app.js
+        run: node --check assets/app.js && node --check assets/hr-notifications.js && node --check hr-notification-sw.js
       - name: Logo and favicon XML checks
         run: python3 -c "import xml.etree.ElementTree as E; E.parse('assets/rs8-logo.svg'); E.parse('assets/favicon.svg')"
   deletion-integration:
@@ -61,6 +61,10 @@ jobs:
         env:
           MYRECORDS_DELETION_TEST: '1'
         run: php tests/monday-report-integration.php
+      - name: Test HR notification queue
+        env:
+          MYRECORDS_DELETION_TEST: '1'
+        run: php tests/hr-notifications-integration.php
       - name: Render isolated UI fixtures
         env:
           MYRECORDS_DELETION_TEST: '1'
@@ -68,6 +72,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/myrecords-ui"
           php tests/ui-render.php "$RUNNER_TEMP/myrecords-ui"
           cp -r assets "$RUNNER_TEMP/myrecords-ui/"
+          cp hr-notification-sw.js "$RUNNER_TEMP/myrecords-ui/"
       - name: Set up supported browser-test Python
         uses: actions/setup-python@v5
         with:

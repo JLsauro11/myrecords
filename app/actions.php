@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 defined('MYRECORDS') || exit;
+require_once __DIR__.'/hr_notifications.php';
 
 function locked_request(int $id): array {
  // Always lock employee before request, including email-change and release operations.
@@ -56,7 +57,7 @@ function submit_request(): never {
   $cfg=monday_report_config($y,$q,true);if(!$cfg)fail('This reporting period is not connected to Monday.');monday_report_confirmed_link($cfg,$e,true);
   if(one("SELECT id FROM requests WHERE employee_id=? AND report_year=? AND quarter=? AND request_hash=? AND status IN ('pending','processing','for_approval','email_failed')",[$u['id'],$y,$q,$hash]))fail('An identical request is already being processed. Contact HR if you need an update.');
   query('INSERT INTO requests(employee_id,report_year,quarter,requested,request_hash,submitted_email,consent_version) VALUES(?,?,?,?,?,?,?)',[$u['id'],$y,$q,json($keys),$hash,$e['email'],'1.1']);
-  $id=(int)db()->lastInsertId();audit('request_submitted',(int)$u['id'],$id);return $id;
+  $id=(int)db()->lastInsertId();audit('request_submitted',(int)$u['id'],$id);hr_notice_enqueue($id);return $id;
  });
  $_SESSION['submission_receipt']=reference(['id'=>$id,'report_year'=>$y]);go('submitted');
 }
@@ -168,7 +169,7 @@ function export_employees(): never {
 function handle_post(): never {
  check_csrf();$act=field('action',40);
  switch($act){
- case 'logout':if(identity())audit('logout');$_SESSION=[];session_regenerate_id(true);go('home');
+ case 'logout':if($logoutUser=identity()){if($logoutUser['type']==='staff')hr_push_revoke_current($logoutUser);audit('logout');}$_SESSION=[];session_regenerate_id(true);go('home');
  case 'submit':submit_request();
  case 'employee_save':save_employee();
  case 'request_delete_preview':preview_deletion('requests');

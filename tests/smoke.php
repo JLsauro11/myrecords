@@ -228,3 +228,18 @@ expect_failure(fn()=>monday_report_resolution_guard('501','502',null,$smartLinks
 expect_failure(fn()=>monday_report_resolution_guard('501','501',$smartLinks[0],$smartLinks));
 expect_failure(fn()=>monday_report_resolution_guard('507','507',null,$smartLinks));
 echo "Smart identity suggestions and additive-only resolution checks passed.\n";
+
+
+check(hr_push_endpoint('https://fcm.googleapis.com/fcm/send/example')==='https://fcm.googleapis.com','FCM allowed');
+check(hr_push_endpoint('https://updates.push.services.mozilla.com/wpush/v2/example')!==null,'Mozilla allowed');
+foreach(['http://fcm.googleapis.com/fcm/send/x','https://fcm.googleapis.com.evil.test/fcm/send/x','https://fcm.googleapis.com@127.0.0.1/a','https://127.0.0.1/a','https://fcm.googleapis.com:8443/fcm/send/x','https://fcm.googleapis.com/fcm/send/x#bad','https://fcm.googleapis.com/other'] as $bad)check(hr_push_endpoint($bad)===null,'Reject unsafe push destination');
+$key=hr_push_key_details(hr_push_generate_pem());
+$auth=hr_push_authorization($key,'https://fcm.googleapis.com','https://test.example.com',1700000000);
+check(preg_match('/^vapid t=([^.]+)\.([^.]+)\.([A-Za-z0-9_-]+), k=([A-Za-z0-9_-]+)$/D',$auth,$m)===1,'VAPID header');
+$unb64=fn($s)=>base64_decode(strtr($s,'-_','+/'),true);
+check(strlen($unb64($m[3]))===64&&strlen($unb64($m[4]))===65,'VAPID P-256 raw signature and key');
+$claims=decoded($unb64($m[2]));check($claims['aud']==='https://fcm.googleapis.com'&&$claims['exp']===1700003600,'VAPID audience and expiry');
+$raw=$unb64($m[3]);$derPart=function($x){$x=ltrim($x,"\0");if($x==='')$x="\0";if(ord($x[0])>=128)$x="\0".$x;return "\x02".chr(strlen($x)).$x;};
+$parts=$derPart(substr($raw,0,32)).$derPart(substr($raw,32));$der="\x30".chr(strlen($parts)).$parts;
+check(openssl_verify($m[1].'.'.$m[2],$der,openssl_pkey_get_details($key['private'])['key'],OPENSSL_ALGO_SHA256)===1,'VAPID signature verifies');
+echo "HR push endpoint and VAPID tests passed.\n";

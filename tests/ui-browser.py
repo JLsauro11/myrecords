@@ -18,10 +18,20 @@ with sync_playwright() as p:
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.route("**/index.php?page=email_usage", lambda r: r.fulfill(json={"status":"daily","limit":300,"used":4,"remaining":296,"checked_at":1796083200}))
+        page.route("**/index.php?page=hr_notifications", lambda r: r.fulfill(json={"status":"ok","unread":1,"items":[{"id":"123","reference":"MR-2026-000123","period":"Q3 2026","status":"Pending","created_at":"2026-12-01 12:00:00","unread":True}]}))
         for name in names:
             page.goto(f"{base}/{name}.html", wait_until="networkidle")
             assert page.locator("#main-content").count() == 1, name
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), f"horizontal overflow: {name} {width}"
+            if name == "dashboard":
+                page.get_by_role("button", name="Notifications (1 unread)").click()
+                assert page.locator("#hr-notification-panel").is_visible()
+                assert page.get_by_text("MR-2026-000123 · Q3 2026 · Pending", exact=True).is_visible()
+                assert page.locator("#hr-read-all").is_enabled()
+                page.keyboard.press("Escape")
+                assert not page.locator("#hr-notification-panel").is_visible()
+            if name == "employee-portal":
+                assert page.locator("#hr-notifications").count() == 0
             if name == "quarterly":
                 page.locator(".search-select-trigger").first.click()
                 page.locator(".search-select-panel input:visible").fill("REPORT, FIXTURE")

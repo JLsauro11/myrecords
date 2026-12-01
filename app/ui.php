@@ -24,6 +24,7 @@ function ui_icon(string $name): string {
  'search'=>'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
  'logout'=>'<path d="M10 17v4H4V3h6v4m4 10 5-5-5-5m-6 5h11"/>',
  'plus'=>'<path d="M12 5v14M5 12h14"/>',
+ 'bell'=>'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/>',
  'person'=>'<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
  'layers'=>'<path d="m12 3 10 5-10 5L2 8 12 3ZM2 12l10 5 10-5M2 16l10 5 10-5"/>',
  'info'=>'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
@@ -49,4 +50,8 @@ function ui_steps(int $step): void {
 
 function ui_google_icon(): string {
  return '<svg class="google-brand-icon" width="22" height="22" viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5h6.6c3.8-3.5 6.1-8.7 6.1-14.9Z"/><path fill="#34A853" d="M24 44c5.4 0 10-1.8 13.5-4.6l-6.6-5c-1.8 1.2-4.1 1.9-6.9 1.9-5.2 0-9.6-3.5-11.2-8.2H6v5.2A20 20 0 0 0 24 44Z"/><path fill="#FBBC05" d="M12.8 28.1a12 12 0 0 1 0-8.2v-5.2H6a20 20 0 0 0 0 18.6l6.8-5.2Z"/><path fill="#EA4335" d="M24 11.7c3 0 5.7 1 7.8 3l5.8-5.8A19.2 19.2 0 0 0 24 4 20 20 0 0 0 6 14.7l6.8 5.2c1.6-4.7 6-8.2 11.2-8.2Z"/></svg>';
+}
+
+function ui_hr_notifications(): string {
+ return '<div class="hr-notifications" id="hr-notifications" data-csrf="'.h(csrf()).'"><button type="button" class="hr-bell" id="hr-bell" aria-label="Notifications" aria-expanded="false" aria-controls="hr-notification-panel">'.ui_icon('bell').'<span id="hr-unread" class="hr-unread" hidden></span></button><section id="hr-notification-panel" class="hr-notification-panel" aria-label="HR notifications" hidden><div class="hr-notification-heading"><div><h2>Notifications</h2><small>New employee records requests</small></div><button type="button" class="text-link hr-text-button" id="hr-read-all" disabled>Mark all read</button></div><div id="hr-notification-message" class="hr-notification-message" role="status">Checking notifications...</div><div id="hr-notification-list" class="hr-notification-list"></div><div class="hr-notification-footer"><a class="text-link" href="'.h(route('requests')).'">View all requests '.ui_icon('arrow').'</a><div class="hr-push-controls"><div><strong>Browser push</strong><small id="hr-push-state">Checking device support...</small></div><button type="button" id="hr-push-toggle" class="secondary" disabled>Enable</button></div><p id="hr-scheduler-state" class="hr-scheduler-state" role="status">Checking push scheduler...</p><p class="hr-push-note">Enable on a trusted device only. Generic alerts may appear even when this tab is closed. Disable here before using a shared device.</p></div></section><div id="hr-notification-toast" class="hr-notification-toast" role="status" hidden></div></div>';
 }

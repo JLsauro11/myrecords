@@ -11,6 +11,7 @@ require __DIR__.'/app/monday_sync.php';
 require __DIR__.'/app/monday_reports.php';
 require __DIR__.'/app/monday_report_links.php';
 require __DIR__.'/app/deletion.php';
+if(($_GET['page']??null)==='hr_notifications')hr_notice_endpoint();
 if(($_GET['page']??null)==='email_usage')email_usage_endpoint();
 if(($_GET['page']??null)==='sync_status')monday_sync_status_endpoint();
 ob_start();
