@@ -11,7 +11,7 @@ function check_field(string $name,string $label,bool $checked=false,string $valu
 function text_area(string $name,string $label,bool $required=false): void {echo '<label class="field"><span>'.h($label).($required?' *':'').'</span><textarea name="'.h($name).'" maxlength="500" rows="3"'.($required?' required':'').'></textarea></label>';}
 function badge_state(string $s): string {return '<span class="pill state-'.h($s).'">'.h(state_text($s)).'</span>';}
 function start_page(string $title,?array $u=null,string $active=''): void {
- echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'.h($title).' | RS8 MyRecords</title><link rel="stylesheet" href="/assets/style.css?v=1.2.1"><script defer src="/assets/app.js?v=1.2.1"></script></head><body>';
+ echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'.h($title).' | RS8 MyRecords</title><link rel="stylesheet" href="/assets/style.css?v=1.2.2"><script defer src="/assets/app.js?v=1.2.2"></script></head><body>';
  if($u&&$u['type']==='staff'){
   echo '<div class="shell"><aside class="sidebar"><div class="brand"><span class="logo">RS8</span><div><strong>MyRecords</strong><small>HR Administration</small></div></div><nav>';
   $menu=['dashboard'=>'Dashboard','requests'=>'Records Requests'];
@@ -26,7 +26,7 @@ function start_page(string $title,?array $u=null,string $active=''): void {
  }
  if(isset($_SESSION['flash'])){$f=$_SESSION['flash'];unset($_SESSION['flash']);echo '<div role="status" class="notice '.h($f['type']).'">'.h($f['message']).'</div>';}
 }
-function finish_page(?array $u=null): void {echo '<footer>RS8 MyRecords &middot; Confidential HR records &middot; v1.2.1</footer></main>'.($u&&$u['type']==='staff'?'</div>':'').'</body></html>';}
+function finish_page(?array $u=null): void {echo '<footer>RS8 MyRecords &middot; Confidential HR records &middot; v1.2.2</footer></main>'.($u&&$u['type']==='staff'?'</div>':'').'</body></html>';}
 function heading(string $title,string $subtitle=''): void {echo '<div class="heading"><h1>'.h($title).'</h1>'.($subtitle!==''?'<p>'.h($subtitle).'</p>':'').'</div>';}
 function empty_state(string $text): void {echo '<div class="empty">'.h($text).'</div>';}
 function view_error(string $message,?array $u=null): void {start_page('Notice',$u);echo '<section class="card narrow">';heading('MyRecords notice',$message);echo link_to('home','Return to portal',[],'primary');echo '</section>';finish_page($u);}
@@ -166,7 +166,6 @@ function view_employee(array $u,int $id): void {
  check_field('enabled','Enable employee portal access',(bool)$e['enabled']);
  if($id){echo '<div class="notice">Changing the registered email or access will invalidate old sessions and return pending requests to processing. Existing completed history is retained. Verify identity before saving.</div>';text_area('reason','Reason (required for email or access changes)');}
  end_form('Save employee');echo '</section>';
- if($id){echo '<section class="card narrow delete-zone"><div><h2>Delete employee</h2><p class="muted">Only unlinked local employees can be permanently deleted. Review related requests and quarterly records before removal. Linked Monday employees should be archived or disabled.</p></div>';begin_form('employee_delete_preview');hidden('id',$id);end_form('Delete employee','danger-outline');echo '</section>';}
  if($id){echo '<section class="card"><h2>Employee request history</h2>';request_table(all('SELECT r.*,e.full_name,e.department FROM requests r JOIN employees e ON e.id=r.employee_id WHERE r.employee_id=? ORDER BY r.id DESC LIMIT 100',[$id]));echo '</section><section class="card"><h2>Account change history</h2>';audit_table(all("SELECT * FROM audit_log WHERE employee_id=? AND event IN ('employee_email_changed','employee_access_changed','employee_created','employee_imported','employee_monday_created','employee_monday_linked','employee_monday_updated','employee_deleted') ORDER BY id DESC LIMIT 100",[$id]));echo '</section>';}
  finish_page($u);
 }

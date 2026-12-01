@@ -94,8 +94,9 @@ $s=['employee'=>['id'=>1],'requests'=>[['id'=>5]],'quarterly'=>[],'employees'=>[
 expect_failure(fn()=>deletion_assert_consent('employee',$s,'test',true,false));
 expect_failure(fn()=>deletion_assert_consent('requests',$s,'',true,false));
 expect_failure(fn()=>deletion_assert_consent('requests',$s,'test',false,false));
-deletion_assert_consent('employee',$s,'test',true,true);
+expect_failure(fn()=>deletion_assert_consent('employee',$s,'test',true,true));
 deletion_assert_consent('requests',$s,'test',true,false);
 check(deletion_digest('requests',[5],$s)!==deletion_digest('requests',[6],$s),'Different target invalidates deletion preview');
-check(deletion_preview_valid(['actor'=>'1','time'=>100],['id'=>1],700)&&!deletion_preview_valid(['actor'=>'1','time'=>100],['id'=>2],100)&&!deletion_preview_valid(['actor'=>'1','time'=>100],['id'=>1],701),'Preview bound to admin and expiry');
+check(deletion_preview_valid(['kind'=>'requests','actor'=>'1','time'=>100],['id'=>1],700)&&!deletion_preview_valid(['kind'=>'requests','actor'=>'1','time'=>100],['id'=>2],100)&&!deletion_preview_valid(['kind'=>'requests','actor'=>'1','time'=>100],['id'=>1],701),'Preview bound to admin and expiry');
+check(!deletion_preview_valid(['kind'=>'employee','actor'=>'1','time'=>100],['id'=>1],100),'Stale employee deletion previews rejected');
 echo "Reviewed deletion checks passed.\n";

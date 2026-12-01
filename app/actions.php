@@ -157,7 +157,6 @@ function handle_post(): never {
  case 'logout':if(identity())audit('logout');$_SESSION=[];session_regenerate_id(true);go('home');
  case 'submit':submit_request();
  case 'employee_save':save_employee();
- case 'employee_delete_preview':preview_deletion('employee');
  case 'request_delete_preview':preview_deletion('requests');
  case 'deletion_confirm':confirm_deletion();
  case 'deletion_cancel':cancel_deletion();
