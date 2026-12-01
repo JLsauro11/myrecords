@@ -73,7 +73,8 @@ document.addEventListener('DOMContentLoaded',()=>{
   const submit=form.querySelector('button[type="submit"]');if(!submit)continue;
   const consent=[...form.querySelectorAll('input[type="checkbox"][required]')];
   const choice=[...form.querySelectorAll(action==='submit'?'input[name="records[]"]':action==='monday_report_link_save'&&form.querySelector('input[name="link_mode"]')?.value==='bulk'?'input[name="pair_ids[]"]':'input[data-never-match]')];
-  const sync=()=>{submit.disabled=consent.some(c=>!c.checked)||(choice.length>0&&!choice.some(c=>c.checked));};
+  const resolveEmployee=form.querySelector('input[name="link_mode"]')?.value==='resolve'?form.querySelector('select[name="employee_id"]'):null;
+  const sync=()=>{submit.disabled=consent.some(c=>!c.checked)||(choice.length>0&&!choice.some(c=>c.checked))||(resolveEmployee!==null&&!resolveEmployee.value);};
   form.addEventListener('change',sync);form.addEventListener('input',sync);window.addEventListener('pageshow',sync);sync();
  }
  const usage=document.getElementById('email-usage');

@@ -9,7 +9,7 @@ screens.mkdir(exist_ok=True)
 base = "http://127.0.0.1:8792"
 names = ["dashboard", "sources", "quarterly", "employees", "sync", "profile",
          "requests", "settings", "staff", "staff-add", "connect", "links",
-         "manual", "unmatched", "verified", "login", "employee-portal"]
+         "manual", "unmatched", "resolve", "verified", "login", "employee-portal"]
 with sync_playwright() as p:
     browser = p.chromium.launch()
     for width, height in [(1440, 1000), (390, 844)]:
@@ -29,6 +29,19 @@ with sync_playwright() as p:
                 assert page.locator("select[name=employee_id]").input_value() != ""
             if name == "manual":
                 assert page.locator("select[name=item_id]").input_value() == "1000"
+            if name == "unmatched":
+                assert page.get_by_text("Reason for unmatched", exact=True).count() == 1
+                assert page.get_by_text("Initial / full-name variation", exact=True).count() == 1
+                assert page.get_by_role("link", name="Review & confirm", exact=True).count() >= 1
+                assert page.get_by_text("No similar name found", exact=True).count() >= 1
+            if name == "resolve":
+                assert page.locator("input[name=link_mode]").input_value() == "resolve"
+                assert page.locator("input[name=item_id]").input_value() == "1001"
+                assert "SAMPLE, MARIA L." in page.locator("select[name=employee_id] option:checked").inner_text()
+                submit = page.get_by_role("button", name="Confirm employee link")
+                assert submit.is_disabled()
+                page.locator("input[name=confirmed]").check()
+                assert submit.is_enabled()
             if name == "links":
                 assert page.locator("input[name='pair_ids[]']").count() > 0
                 submit = page.get_by_role("button", name="Verify selected links")
@@ -47,7 +60,7 @@ with sync_playwright() as p:
                 assert page.locator("#hr-nav").is_visible()
                 page.locator(".nav-toggle").click()
                 assert not page.locator("#hr-nav").is_visible()
-            if name in ["dashboard", "sources", "quarterly", "manual", "employee-portal", "login"]:
+            if name in ["dashboard", "sources", "quarterly", "manual", "unmatched", "resolve", "employee-portal", "login"]:
                 page.screenshot(path=str(screens / f"{name}-{width}.png"), full_page=True)
         assert not errors, errors
         page.close()

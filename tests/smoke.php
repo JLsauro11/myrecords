@@ -195,3 +195,36 @@ check(count(monday_report_link_proposals($employees,$testItems,[$fixtureLink])['
 check(count(monday_report_link_proposals($employees,[...$testItems,['id'=>'12','name'=>'JANE DOE']],[])['proposed'])===1,'Ambiguous source never proposed');
 $_POST=['period'=>'2026:3'];check(monday_report_request_period_input()===[2026,3],'Single valid period selection');
 $_POST=['period'=>'2026:5'];expect_failure(fn()=>monday_report_request_period_input());
+
+
+// Smart matching is advisory; exact bulk proposals and verified links are unchanged.
+check(monday_report_name_hint('SAMPLE, MARIA LAGERA','SAMPLE, MARIA L.AGERA')['label']==='Spacing / punctuation variation','Internal punctuation suggestion');
+check(monday_report_name_hint('SAMPLE, MARIA LAGERA','SAMPLE, MARIA L.')['label']==='Initial / full-name variation','Initial suggestion');
+check(monday_report_name_hint('SAMPLE, MARIA LAGERA','SAMPLE, MARIA')['label']==='Missing / additional name component','Missing component suggestion');
+check(monday_report_name_hint('SAMPLE, MARIA LAGERA','SAMPLE, MARIA LAGREA')['label']==='Possible spelling variation','Transposed letters suggestion');
+check(monday_report_name_hint('SAMPLE, MARIA','OTHER, MARIA')===null,'One shared name alone is not a suggestion');
+check(monday_report_name_hint('SAMPLE, MARIA','J. OTHER')===null,'Unrelated names not suggested');
+$smartEmployees=[
+ ['id'=>41,'full_name'=>'SAMPLE, MARIA L.','department'=>'Purchasing'],
+ ['id'=>42,'full_name'=>'OTHER, MARIA','department'=>'IT'],
+ ['id'=>43,'full_name'=>'DUPLICATE, JANE','department'=>'HR'],
+ ['id'=>44,'full_name'=>'JANE DUPLICATE','department'=>'Sales'],
+ ['id'=>45,'full_name'=>'TAKEN, SAM','department'=>'IT'],
+ ['id'=>46,'full_name'=>'SOURCE, LEO','department'=>'IT']
+];
+$smartItems=[['id'=>'501','name'=>'SAMPLE, MARIA LAGERA'],['id'=>'502','name'=>'DUPLICATE, JANE'],['id'=>'503','name'=>'TAKEN, SAM'],['id'=>'504','name'=>'UNRELATED, GEORGE'],['id'=>'505','name'=>'SOURCE, LEO'],['id'=>'506','name'=>'LEO SOURCE'],['id'=>'507','name'=>'TAKEN, SAMUEL']];
+$smartLinks=[['employee_id'=>45,'item_id'=>'507']];
+$smartPlan=monday_report_link_proposals($smartEmployees,$smartItems,$smartLinks);
+check($smartPlan['proposed']===[]&&count($smartPlan['unmatched'])===6,'Suggestions never enter exact bulk proposal');
+$diag=monday_report_match_diagnostics($smartEmployees,$smartItems,$smartLinks,$smartPlan['unmatched']);
+check($diag['501']['candidates'][0]['employee_id']==='41'&&$diag['501']['count']===1,'Ranked local identity suggestion');
+check(in_array('duplicate_master',array_column($diag['502']['reasons'],'code'),true),'Duplicate masterlist reason');
+check(in_array('already_linked',array_column($diag['503']['reasons'],'code'),true)&&$diag['503']['candidates'][0]['linked_item']==='507','Existing link conflict shown');
+check($diag['504']['count']===0,'Unrelated source has no suggestion');
+check(in_array('duplicate_source',array_column($diag['505']['reasons'],'code'),true),'Duplicate source name reason');
+check($diag['505']['candidates'][0]['other_exact']===true,'Other source candidate warning');
+monday_report_resolution_guard('501','501',null,$smartLinks);
+expect_failure(fn()=>monday_report_resolution_guard('501','502',null,$smartLinks));
+expect_failure(fn()=>monday_report_resolution_guard('501','501',$smartLinks[0],$smartLinks));
+expect_failure(fn()=>monday_report_resolution_guard('507','507',null,$smartLinks));
+echo "Smart identity suggestions and additive-only resolution checks passed.\n";

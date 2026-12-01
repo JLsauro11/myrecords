@@ -357,3 +357,25 @@ footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;border
 @media print{body{background:white}.sidebar,.app-header,.topbar,footer,.skip-link,.no-print,.workspace-tabs{display:none!important}.shell{display:block}.main,.employee-main{max-width:none;padding:0}.card{box-shadow:none;border:0}.table-wrap{overflow:visible}table,th,td{border:1px solid #ccc}}
 
 .card .stack>button:disabled{background:#a6afbd;color:#fff;border-color:#a6afbd;box-shadow:none;opacity:1}.card .stack>button:disabled:hover{background:#a6afbd}.privacy summary{font-size:13px}.recent-card .table-wrap table{min-width:520px}.source-heading .toolbar{width:auto}
+
+
+/* Smart identity review: compare evidence without treating a name hint as verification. */
+.match-review-table{max-height:540px}
+.match-review-table table{min-width:760px}
+.match-review-table th:nth-child(1){width:25%}
+.match-review-table th:nth-child(2){width:25%}
+.match-review-table th:nth-child(3){width:35%}
+.match-review-table td{vertical-align:top}
+.match-reasons{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.match-reason{display:block;color:#865a20;background:#fff5e4;border:1px solid #f0dfc4;border-radius:7px;padding:6px 9px;font-size:12px;line-height:1.45}
+.match-candidates{display:grid;gap:8px}
+.match-candidate{display:flex;flex-direction:column;align-items:flex-start;gap:4px;background:#f7f9fc;border:1px solid var(--border);border-radius:10px;padding:10px}
+.match-candidate small{margin:0}
+.match-evidence{font-size:11px;color:#435c78;font-weight:650}
+.match-conflict{font-size:11px;color:#a0243c;font-weight:600}
+.match-candidate .secondary{min-height:34px;font-size:12px;padding:6px 10px;margin-top:3px}
+.match-footnote{margin:12px 0 0}
+.match-source{background:#f5f7fa;border:1px solid var(--border);border-radius:12px;padding:16px;margin:16px 0 20px}
+.match-source>strong,.match-source>small{display:block;overflow-wrap:anywhere}
+.match-source>small{color:var(--muted);font-size:12px;margin:4px 0 12px}
+@media(max-width:600px){.match-review-table{max-height:450px}.match-candidate .secondary{min-height:42px}.match-source{padding:13px}}

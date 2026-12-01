@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 defined('MYRECORDS') || exit;
+require_once __DIR__.'/monday_report_matching.php';
 
 // Permanent identity is an HR-verified local employee ID + period-specific Monday item ID.
 function monday_report_employee_id(array $e): int {return ident($e['employee_id']??$e['id']??null);}
@@ -77,7 +78,8 @@ function monday_report_link_write(array $cfg,array $employee,array $item,int $ac
 function monday_report_link_save(): never {
  $u=require_identity('staff',['admin']);$d=monday_report_link_review();$y=$d['year'];$q=$d['quarter'];$mode=field('link_mode',12);
  try{
-  if(!in_array($mode,['bulk','manual','remove'],true))fail('Invalid identity mapping action.');
+  if(!in_array($mode,['bulk','manual','remove','resolve'],true))fail('Invalid identity mapping action.');
+  if((isset($d['resolve_item']))!==($mode==='resolve'))fail('This review action changed. Reopen the identity review.');
   $cfg=monday_report_config($y,$q);
   if(!$cfg||monday_report_config_key($cfg)!==$d['source_key'])fail('Source mapping changed. Reload the identity review.');
   $list=$mode==='remove'?null:monday_report_list_items($cfg);
@@ -115,6 +117,7 @@ function monday_report_link_save(): never {
     if(!$e||!$i||($d['employee_names'][$id]??null)!==$e['full_name']||($d['source_names'][$itemId]??null)!==$i['name'])fail('Employee or Monday item changed after review.');
     $old=$oldByEmployee[$id]??null;
     if(($old?monday_report_link_key($old):null)!==($d['link_keys'][$id]??null))fail('Existing identity link changed. Reload the review.');
+    if($mode==='resolve')monday_report_resolution_guard($d['resolve_item']??null,$itemId,$old,$links);
     $pairs=[[$e,$i]];
    }
    foreach($pairs as [$e,$i])monday_report_link_write($cfg,$e,$i,(int)$u['id']);
@@ -122,7 +125,7 @@ function monday_report_link_save(): never {
   });
   unset($_SESSION['monday_report_link_review']);flash($mode==='remove'?'Identity link removed; employee and request records retained.':$count.' employee identity link(s) verified. Open the period when HR is ready.');
  }catch(DomainException $e){flash($e->getMessage(),'error');}
- go('report_links',['year'=>$y,'quarter'=>$q,'tab'=>$mode==='bulk'?'candidates':($mode==='remove'?'verified':'manual')]);
+ go('report_links',['year'=>$y,'quarter'=>$q,'tab'=>$mode==='resolve'?'unmatched':($mode==='bulk'?'candidates':($mode==='remove'?'verified':'manual'))]);
 }
 function view_monday_report_links(array $u,?callable $api=null): void {
  $year=get_text('year',4);$quarter=get_text('quarter',1);
@@ -141,7 +144,7 @@ function view_monday_report_links(array $u,?callable $api=null): void {
   foreach($plan['proposed'] as $p)$proposed[(string)$p['employee_id']]=$p;
   $nonce=bin2hex(random_bytes(24));$_SESSION['monday_report_link_review']=['actor'=>(string)$u['id'],'time'=>time(),'year'=>$y,'quarter'=>$q,'source_key'=>monday_report_config_key($cfg),'nonce'=>$nonce,'employee_names'=>$eNames,'source_names'=>$sNames,'link_keys'=>$linkKeys,'proposed'=>$proposed];
   ui_steps(3);echo '<div class="link-overview"><div><span class="overline">IDENTITY REVIEW</span><h2>'.h($cfg['board_title']).'</h2><p>'.count($items).' source rows &middot; '.count($links).' stored links &middot; '.count($proposed).' suggested &middot; '.count($plan['unmatched']).' unmatched</p></div><div class="toolbar">'.link_to('report_sources','Edit source',['year'=>$y,'quarter'=>$q,'step'=>'board'],'secondary').(count($links)?link_to('settings','Manage request availability',['year'=>$y,'quarter'=>$q,'from'=>'reports'],'primary'):'').'</div></div>';
-  $tab=workspace_tab(['candidates','manual','unmatched','verified','remove'],count($proposed)?'candidates':(count($plan['unmatched'])?'unmatched':'verified'));workspace_tabs('report_links',['candidates'=>'Suggested ('.count($proposed).')','unmatched'=>'Unmatched ('.count($plan['unmatched']).')','verified'=>'Verified ('.count($links).')','manual'=>'+ Link employee']+($tab==='remove'?['remove'=>'Remove link']:[]),$tab,['year'=>$y,'quarter'=>$q]);
+  $tab=workspace_tab(['candidates','manual','unmatched','verified','remove','resolve'],count($proposed)?'candidates':(count($plan['unmatched'])?'unmatched':'verified'));workspace_tabs('report_links',['candidates'=>'Suggested ('.count($proposed).')','unmatched'=>'Unmatched ('.count($plan['unmatched']).')','verified'=>'Verified ('.count($links).')','manual'=>'+ Link employee']+($tab==='remove'?['remove'=>'Remove link']:[]),$tab==='resolve'?'unmatched':$tab,['year'=>$y,'quarter'=>$q]);
   if($tab==='candidates'){echo '<section class="card"><h2>Review suggested matches</h2><p class="muted">Matching names are suggestions only. Confirm the same person using the HR source before linking. Once verified, the permanent item ID is used for retrieval.</p>';
   if(!$proposed)ui_empty('No suggested matches left','Review unmatched or verified links using the tabs above.','check');
   else{
@@ -152,10 +155,56 @@ function view_monday_report_links(array $u,?callable $api=null): void {
   }echo '</section>';}
   if($tab==='manual'){echo '<section class="card"><h2>Manual identity link / correction</h2><p class="muted">For spelling differences or changed names, select the actual employee and matching incentive row. An item already linked to a different employee cannot be reassigned without first removing the incorrect link.</p>';
   begin_form('monday_report_link_save','stack');hidden('nonce',$nonce);hidden('link_mode','manual');echo '<div class="two-col">';searchable_select('employee_id','MyRecords employee',$employeeOptions,get_text('employee_id',20),true);searchable_select('item_id','Monday incentive item',$itemOptions,get_text('item_id',20),true);echo '</div>';check_field('confirmed','I verified this exact employee and incentive row against official HR records.',false,'yes',true);end_form('Save verified identity link');echo '</section>';}
-  if($tab==='unmatched'){
-   if(!$plan['unmatched']){echo '<section class="card">';empty_state('No unmatched source rows.');echo '</section>';}else{
-   echo '<section class="card"><h2>Unmatched source employees</h2><p class="muted">No automatic identity assumption will be made.</p><div class="table-wrap review-table" data-filter-table><table><thead><tr><th>Monday name</th><th>Item ID</th><th>Action</th></tr></thead><tbody>';
-   foreach($plan['unmatched'] as $i)echo '<tr><td>'.h($i['name']).'</td><td>'.h($i['id']).'</td><td>'.link_to('report_links','Link employee',['year'=>$y,'quarter'=>$q,'tab'=>'manual','item_id'=>$i['id']],'secondary').'</td></tr>';echo '</tbody></table></div></section>';}
+  if($tab==='unmatched'||$tab==='resolve'){
+   $diagnostics=monday_report_match_diagnostics($employees,$items,$links,$plan['unmatched']);
+   $base=['year'=>$y,'quarter'=>$q];
+   if($tab==='unmatched'){
+    if(!$plan['unmatched']){echo '<section class="card">';ui_empty('No unmatched source rows','Review existing links or any remaining exact-name suggestions in the other tabs.','check');echo '</section>';}
+    else{
+     echo '<section class="card"><div class="between"><div><h2>Unmatched source employees</h2><p class="muted">These rows exist in Monday. Review possible name variations or identity conflicts before linking.</p></div><span class="pill state-pending">'.count($plan['unmatched']).' need review</span></div><div class="table-wrap review-table match-review-table" data-filter-table><table><thead><tr><th>Monday employee</th><th>Reason for unmatched</th><th>Possible MyRecords matches</th><th>Action</th></tr></thead><tbody>';
+     foreach($plan['unmatched'] as $i){
+      $itemId=(string)$i['id'];$d=$diagnostics[$itemId];$resolve=$base+['tab'=>'resolve','item_id'=>$itemId];
+      echo '<tr><td><strong>'.h($i['name']).'</strong><small>Item '.h($itemId).'</small></td><td><div class="match-reasons">';
+      foreach($d['reasons'] as $reason)echo '<span class="match-reason">'.h($reason['label']).'</span>';
+      echo '</div></td><td>';
+      if(!$d['candidates'])echo '<span class="muted">No similar name found</span>';
+      else{
+       echo '<div class="match-candidates">';
+       foreach($d['candidates'] as $candidate){
+        echo '<div class="match-candidate"><strong>'.h($candidate['employee_name']).'</strong><small>'.h($candidate['department']).' &middot; #'.h($candidate['employee_id']).'</small><span class="match-evidence">'.h($candidate['label']).'</span>';
+        if($candidate['linked_item']!==null)echo '<span class="match-conflict">Already linked to item '.h($candidate['linked_item']).'</span>';
+        else{
+         if($candidate['other_exact'])echo '<span class="match-conflict">Exact-name candidate also exists on another source row.</span>';
+         echo link_to('report_links','Review & confirm',$resolve+['employee_id'=>$candidate['employee_id']],'secondary');
+        }
+        echo '</div>';
+       }
+       echo '</div>';if($d['count']>count($d['candidates']))echo '<small>+'.($d['count']-count($d['candidates'])).' other possible matches. Use Find employee.</small>';
+      }
+      echo '</td><td>'.link_to('report_links','Find employee',$resolve,'secondary').'</td></tr>';
+     }
+     echo '</tbody></table></div><p class="match-footnote muted">Suggestions use names only. They are not proof of identity, and no links are saved automatically.</p></section>';
+    }
+   }else{
+    $itemId=get_text('item_id',20);$item=null;
+    foreach($plan['unmatched'] as $i)if((string)$i['id']===$itemId){$item=$i;break;}
+    if(!$item)fail('This source item is no longer unmatched. Return to the identity review.');
+    $d=$diagnostics[$itemId];$used=[];foreach($links as $ln)$used[(string)$ln['employee_id']]=true;
+    $available=[''=>'Select employee'];foreach($employeeOptions as $id=>$label)if((string)$id!==''&&!isset($used[(string)$id]))$available[$id]=$label;
+    $selected=get_text('employee_id',20);if(!isset($available[$selected]))$selected='';
+    $_SESSION['monday_report_link_review']['resolve_item']=$itemId;
+    echo '<section class="card setup-card"><div class="between"><div><span class="overline">IDENTITY MATCH REVIEW</span><h2>Review &amp; confirm match</h2></div>'.link_to('report_links','Back to unmatched',$base+['tab'=>'unmatched'],'secondary').'</div><p class="muted">Check the identity against official HR records. This review will create only a new link, never replace an existing one.</p><div class="match-source"><span class="overline">MONDAY INCENTIVE ITEM</span><strong>'.h($item['name']).'</strong><small>Item '.h($itemId).'</small><div class="match-reasons">';
+    foreach($d['reasons'] as $reason)echo '<span class="match-reason">'.h($reason['label']).'</span>';echo '</div></div>';
+    if(count($available)===1){ui_empty('No unlinked employees available','Review existing verified links before making corrections.','alert');}
+    else{
+     begin_form('monday_report_link_save','stack');hidden('nonce',$nonce);hidden('link_mode','resolve');hidden('item_id',$itemId);
+     searchable_select('employee_id','MyRecords employee (unlinked)',$available,$selected,true);
+     echo '<div class="notice">Compare the full name, department and official HR identity before confirming. Employees already linked to another incentive item are excluded from this list.</div>';
+     check_field('confirmed','I verified that the selected employee and this Monday incentive item belong to the same person.',false,'yes',true);
+     end_form('Confirm employee link');
+    }
+    echo '</section>';
+   }
   }
   if($tab==='verified'){
    if(!$links){echo '<section class="card">';empty_state('No verified identity links yet.');echo '</section>';}else{

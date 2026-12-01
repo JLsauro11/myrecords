@@ -15,14 +15,16 @@ $out=$argv[1]??'';if($out===''||!is_dir($out))throw new RuntimeException('Fixtur
 $staff=one("SELECT * FROM staff WHERE role='admin' LIMIT 1");$staff['type']='staff';
 $_SESSION['identity']=['type'=>'staff','id'=>(int)$staff['id']];
 $employee=one("SELECT * FROM employees WHERE email='report-fixture@gmail.com'");$employee['type']='employee';
+query("INSERT INTO employees(full_name,department,position,email) VALUES('SAMPLE, MARIA L.','Purchasing','Staff','smart-fixture@gmail.com')");
+$smartEmployee=one("SELECT * FROM employees WHERE email='smart-fixture@gmail.com'");
 $cfg=monday_report_config(2026,3);$map=decoded($cfg['column_map']);
-$items=[['id'=>'999','name'=>$employee['full_name'],'group'=>['id'=>$cfg['group_id']],'parent_item'=>null],['id'=>'1000','name'=>'UNKNOWN, SAMPLE','group'=>['id'=>$cfg['group_id']],'parent_item'=>null]];
+$items=[['id'=>'999','name'=>$employee['full_name'],'group'=>['id'=>$cfg['group_id']],'parent_item'=>null],['id'=>'1000','name'=>'UNKNOWN, SAMPLE','group'=>['id'=>$cfg['group_id']],'parent_item'=>null],['id'=>'1001','name'=>'SAMPLE, MARIA LAGERA','group'=>['id'=>$cfg['group_id']],'parent_item'=>null]];
 $selected=['id'=>$cfg['group_id'],'items_page'=>['cursor'=>null,'items'=>$items]];
 $board=['id'=>$cfg['board_id'],'name'=>$cfg['board_title'],'groups'=>[['id'=>$cfg['group_id'],'title'=>$cfg['group_title']]],'columns'=>array_values($map),'selected'=>[$selected]];
 $api=fn(string $q)=>['boards'=>[$board]];
 function render(string $name,array $params,callable $fn): void {
  global $out;$_GET=$params;ob_start();$fn();$html=ob_get_clean();
- if(!str_contains($html,'v2.0.0')||!str_contains($html,'id="main-content"'))throw new RuntimeException('Failed to render '.$name);
+ if(!str_contains($html,'v2.0.1')||!str_contains($html,'id="main-content"'))throw new RuntimeException('Failed to render '.$name);
  file_put_contents($out.'/'.$name.'.html',$html);
 }
 render('dashboard',[],fn()=>view_dashboard($staff));
@@ -39,6 +41,7 @@ render('connect',['year'=>'2026','quarter'=>'3','step'=>'board'],fn()=>view_mond
 render('links',['year'=>'2026','quarter'=>'3','tab'=>'candidates'],fn()=>view_monday_report_links($staff,$api));
 render('manual',['year'=>'2026','quarter'=>'3','tab'=>'manual','item_id'=>'1000'],fn()=>view_monday_report_links($staff,$api));
 render('unmatched',['year'=>'2026','quarter'=>'3','tab'=>'unmatched'],fn()=>view_monday_report_links($staff,$api));
+render('resolve',['year'=>'2026','quarter'=>'3','tab'=>'resolve','item_id'=>'1001','employee_id'=>(string)$smartEmployee['id']],fn()=>view_monday_report_links($staff,$api));
 render('login',[],fn()=>view_home());
 transactional(fn()=>monday_report_link_write($cfg,$employee,['id'=>'999','name'=>$employee['full_name']],(int)$staff['id']));
 query('UPDATE periods SET is_open=1 WHERE report_year=2026 AND quarter=3');
