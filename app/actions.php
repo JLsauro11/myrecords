@@ -15,26 +15,26 @@ function invalidate_employee(int $id): void {
  query("UPDATE requests SET status='processing',snapshot=NULL,verified_email=NULL,verified_version=NULL,processed_by=NULL,approved_by=NULL,remarks=NULL WHERE employee_id=? AND status IN ('pending','processing','for_approval','email_failed')",[$id]);
 }
 function employee_input(): array {
- $name=field('full_name',180);$department=field('department',120);$company=field('company',120);$status=field('employment_status',20);
- if(!$name||!$department||!$company||!in_array($status,['Active','Resigned','Terminated','Archived'],true))fail('Complete employee name, company, department and status.');
- return [$name,$company,$department,field('position',120),field('location',120),email_value(field('email'),true),$status,isset($_POST['enabled'])?1:0];
+ $name=field('full_name',180);$department=field('department',120);$status=field('employment_status',20);
+ if(!$name||!$department||!in_array($status,['Active','Resigned','Terminated','Archived'],true))fail('Complete employee name, department and status.');
+ return [$name,$department,field('position',120),field('location',120),email_value(field('email'),true),$status,isset($_POST['enabled'])?1:0];
 }
 function save_employee(): never {
  require_identity('staff',['admin']);$data=employee_input();$id=field('id',16)===''?0:ident($_POST['id']);
  transactional(function()use($id,$data){
   if(!$id){
-   query('INSERT INTO employees(full_name,company,department,position,location,email,employment_status,enabled) VALUES(?,?,?,?,?,?,?,?)',$data);
+   query('INSERT INTO employees(full_name,department,position,location,email,employment_status,enabled,company) VALUES(?,?,?,?,?,?,?,?)',[...$data,'Not specified']);
    audit('employee_created',(int)db()->lastInsertId());return;
   }
   $old=one('SELECT * FROM employees WHERE id=? FOR UPDATE',[$id]);if(!$old)fail('Employee not found.');
-  $emailChanged=$old['email']!==$data[5];
-  $accessChanged=$emailChanged||$old['employment_status']!==$data[6]||(int)$old['enabled']!==$data[7];
+  $emailChanged=$old['email']!==$data[4];
+  $accessChanged=$emailChanged||$old['employment_status']!==$data[5]||(int)$old['enabled']!==$data[6];
   $reason=field('reason',500);if($accessChanged&&$reason==='')fail('Enter a reason for changing email or access.');
   if($accessChanged){
-   query('UPDATE employees SET full_name=?,company=?,department=?,position=?,location=?,email=?,employment_status=?,enabled=?,google_sub=?,access_version=access_version+1 WHERE id=?',[...$data,$emailChanged?null:$old['google_sub'],$id]);
+   query('UPDATE employees SET full_name=?,department=?,position=?,location=?,email=?,employment_status=?,enabled=?,google_sub=?,access_version=access_version+1 WHERE id=?',[...$data,$emailChanged?null:$old['google_sub'],$id]);
    invalidate_employee($id);
-   audit($emailChanged?'employee_email_changed':'employee_access_changed',$id,null,['old_email'=>$old['email'],'new_email'=>$data[5],'reason'=>$reason]);
-  }else{query('UPDATE employees SET full_name=?,company=?,department=?,position=?,location=?,email=?,employment_status=?,enabled=? WHERE id=?',[...$data,$id]);audit('employee_updated',$id);}
+   audit($emailChanged?'employee_email_changed':'employee_access_changed',$id,null,['old_email'=>$old['email'],'new_email'=>$data[4],'reason'=>$reason]);
+  }else{query('UPDATE employees SET full_name=?,department=?,position=?,location=?,email=?,employment_status=?,enabled=? WHERE id=?',[...$data,$id]);audit('employee_updated',$id);}
  });
  flash('Employee saved.');go('employees');
 }
@@ -146,8 +146,8 @@ function save_staff(): never {
 function export_employees(): never {
  require_identity('staff',['admin']);audit('employee_exported');
  header('Content-Type: text/csv; charset=UTF-8');header('Content-Disposition: attachment; filename="myrecords-employees.csv"');
- $f=fopen('php://output','w');$fields=['full_name','company','department','position','location','email','employment_status','enabled'];fputcsv($f,$fields,',','"','');
- foreach(all('SELECT full_name,company,department,position,location,email,employment_status,enabled FROM employees ORDER BY full_name') as $row){
+ $f=fopen('php://output','w');$fields=['full_name','department','position','location','email','employment_status','enabled'];fputcsv($f,$fields,',','"','');
+ foreach(all('SELECT full_name,department,position,location,email,employment_status,enabled FROM employees ORDER BY full_name') as $row){
   $values=array_map(function($v){$v=(string)$v;return preg_match('/^[=+\-@\t\r\n]/',$v)?"'".$v:$v;},array_values($row));fputcsv($f,$values,',','"','');
  }fclose($f);exit;
 }
@@ -157,6 +157,10 @@ function handle_post(): never {
  case 'logout':if(identity())audit('logout');$_SESSION=[];session_regenerate_id(true);go('home');
  case 'submit':submit_request();
  case 'employee_save':save_employee();
+ case 'employee_delete_preview':preview_deletion('employee');
+ case 'request_delete_preview':preview_deletion('requests');
+ case 'deletion_confirm':confirm_deletion();
+ case 'deletion_cancel':cancel_deletion();
  case 'monday_employee_preview':monday_employee_preview();
  case 'monday_employee_confirm':monday_employee_confirm();
  case 'monday_employee_cancel':monday_employee_cancel();

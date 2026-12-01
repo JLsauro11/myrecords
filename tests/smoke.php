@@ -6,6 +6,8 @@ require dirname(__DIR__).'/app/bootstrap.php';
 require dirname(__DIR__).'/app/smtp.php';
 require dirname(__DIR__).'/app/email_usage.php';
 require dirname(__DIR__).'/app/monday_employees.php';
+require dirname(__DIR__).'/app/actions.php';
+require dirname(__DIR__).'/app/deletion.php';
 function check(bool $ok,string $message): void {if(!$ok)throw new RuntimeException($message);}
 function expect_failure(callable $f): void {try{$f();}catch(DomainException $e){return;}throw new RuntimeException('Expected validation failure');}
 check(email_value(' TEST@GMAIL.COM ')==='test@gmail.com','Normalize email');
@@ -80,3 +82,20 @@ $dupe=$source;$dupe['rows'][1]['email']='jane@gmail.com';
 check(monday_employee_plan($dupe,$local,[])[0]['action']==='review'&&monday_employee_plan($dupe,$local,[])[1]['action']==='review','Duplicate source emails blocked');
 check(monday_employee_digest($source,$plan)!==monday_employee_digest($changed,$plan),'Changed source invalidates preview');
 echo "Monday employee sync planner checks passed.\n";
+
+$_POST=['full_name'=>'Test Employee','department'=>'IT','position'=>'Staff','location'=>'','email'=>'test@gmail.com','employment_status'=>'Active','enabled'=>'yes'];
+check(employee_input()===['Test Employee','IT','Staff','','test@gmail.com','Active',1],'Employee input without Company');
+check(deletion_ids(['4','2','4'])===[2,4],'Bulk deletion normalizes unique IDs');
+expect_failure(fn()=>deletion_ids([]));
+expect_failure(fn()=>deletion_ids(['0']));
+expect_failure(fn()=>deletion_ids([['1']]));
+expect_failure(fn()=>deletion_ids(array_fill(0,51,'1')));
+$s=['employee'=>['id'=>1],'requests'=>[['id'=>5]],'quarterly'=>[],'employees'=>[]];
+expect_failure(fn()=>deletion_assert_consent('employee',$s,'test',true,false));
+expect_failure(fn()=>deletion_assert_consent('requests',$s,'',true,false));
+expect_failure(fn()=>deletion_assert_consent('requests',$s,'test',false,false));
+deletion_assert_consent('employee',$s,'test',true,true);
+deletion_assert_consent('requests',$s,'test',true,false);
+check(deletion_digest('requests',[5],$s)!==deletion_digest('requests',[6],$s),'Different target invalidates deletion preview');
+check(deletion_preview_valid(['actor'=>'1','time'=>100],['id'=>1],700)&&!deletion_preview_valid(['actor'=>'1','time'=>100],['id'=>2],100)&&!deletion_preview_valid(['actor'=>'1','time'=>100],['id'=>1],701),'Preview bound to admin and expiry');
+echo "Reviewed deletion checks passed.\n";

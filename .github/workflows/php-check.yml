@@ -14,3 +14,40 @@ jobs:
         run: find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
       - name: Smoke checks
         run: php tests/smoke.php
+  deletion-integration:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: disposable_root_password
+          MYSQL_DATABASE: myrecords_deletion_test
+          MYSQL_USER: testapp
+          MYSQL_PASSWORD: disposable_test_password
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping -h localhost -uroot -pdisposable_root_password" --health-interval=5s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare isolated test database
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          docker exec -i "$MYSQL_CONTAINER" mysql -uroot -pdisposable_root_password myrecords_deletion_test < database/schema.sql
+          cat > ../myrecords-config.php <<'PHP'
+          <?php return [
+            'base_url'=>'https://test.example.com',
+            'db_host'=>'127.0.0.1',
+            'db_name'=>'myrecords_deletion_test',
+            'db_user'=>'testapp',
+            'db_password'=>'disposable_test_password'
+          ];
+          PHP
+          php -m | grep -i pdo_mysql
+      - name: Test transactional deletion
+        env:
+          MYRECORDS_DELETION_TEST: '1'
+        run: php tests/deletion-integration.php
+      - name: Remove disposable configuration
+        if: always()
+        run: rm -f ../myrecords-config.php

@@ -157,7 +157,7 @@ function monday_employee_local(bool $lock=false): array {
  try{
   $links=all('SELECT board_id,item_id,employee_id FROM monday_employee_links ORDER BY board_id,item_id'.($lock?' FOR UPDATE':''));
  }catch(PDOException $e){if($e->getCode()==='42S02')fail('Monday sync needs the database upgrade database/upgrade-1.2.0.sql. Existing records are unchanged.');throw $e;}
- $locals=all('SELECT id,full_name,department,position,email,company,location,employment_status,enabled,access_version FROM employees ORDER BY id'.($lock?' FOR UPDATE':''));
+ $locals=all('SELECT id,full_name,department,position,email,location,employment_status,enabled,access_version FROM employees ORDER BY id'.($lock?' FOR UPDATE':''));
  return [$locals,$links];
 }
 function monday_employee_digest(array $source,array $plan): string {return hash('sha256',json([$source,$plan]));}

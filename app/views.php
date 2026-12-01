@@ -11,7 +11,7 @@ function check_field(string $name,string $label,bool $checked=false,string $valu
 function text_area(string $name,string $label,bool $required=false): void {echo '<label class="field"><span>'.h($label).($required?' *':'').'</span><textarea name="'.h($name).'" maxlength="500" rows="3"'.($required?' required':'').'></textarea></label>';}
 function badge_state(string $s): string {return '<span class="pill state-'.h($s).'">'.h(state_text($s)).'</span>';}
 function start_page(string $title,?array $u=null,string $active=''): void {
- echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'.h($title).' | RS8 MyRecords</title><link rel="stylesheet" href="/assets/style.css?v=1.2.0"><script defer src="/assets/app.js?v=1.2.0"></script></head><body>';
+ echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'.h($title).' | RS8 MyRecords</title><link rel="stylesheet" href="/assets/style.css?v=1.2.1"><script defer src="/assets/app.js?v=1.2.1"></script></head><body>';
  if($u&&$u['type']==='staff'){
   echo '<div class="shell"><aside class="sidebar"><div class="brand"><span class="logo">RS8</span><div><strong>MyRecords</strong><small>HR Administration</small></div></div><nav>';
   $menu=['dashboard'=>'Dashboard','requests'=>'Records Requests'];
@@ -26,7 +26,7 @@ function start_page(string $title,?array $u=null,string $active=''): void {
  }
  if(isset($_SESSION['flash'])){$f=$_SESSION['flash'];unset($_SESSION['flash']);echo '<div role="status" class="notice '.h($f['type']).'">'.h($f['message']).'</div>';}
 }
-function finish_page(?array $u=null): void {echo '<footer>RS8 MyRecords &middot; Confidential HR records &middot; v1.2.0</footer></main>'.($u&&$u['type']==='staff'?'</div>':'').'</body></html>';}
+function finish_page(?array $u=null): void {echo '<footer>RS8 MyRecords &middot; Confidential HR records &middot; v1.2.1</footer></main>'.($u&&$u['type']==='staff'?'</div>':'').'</body></html>';}
 function heading(string $title,string $subtitle=''): void {echo '<div class="heading"><h1>'.h($title).'</h1>'.($subtitle!==''?'<p>'.h($subtitle).'</p>':'').'</div>';}
 function empty_state(string $text): void {echo '<div class="empty">'.h($text).'</div>';}
 function view_error(string $message,?array $u=null): void {start_page('Notice',$u);echo '<section class="card narrow">';heading('MyRecords notice',$message);echo link_to('home','Return to portal',[],'primary');echo '</section>';finish_page($u);}
@@ -69,10 +69,18 @@ function view_dashboard(array $u): void {
  echo '<div class="stats">';foreach($cards as $k=>$l)if($k!=='for_approval'||!empty($counts[$k]))echo '<a class="stat" href="'.h(route('requests',['status'=>$k])).'"><span>'.h($l).'</span><strong>'.($counts[$k]??0).'</strong></a>';echo '</div>';view_email_usage();echo '<section class="card"><div class="between"><h2>Recent requests</h2>'.link_to('requests','View all',[],'text-link').'</div>';
  request_table(all('SELECT r.*,e.full_name,e.department FROM requests r JOIN employees e ON e.id=r.employee_id ORDER BY r.id DESC LIMIT 12'));echo '</section>';finish_page($u);
 }
-function request_table(array $rows): void {
+function request_table(array $rows,bool $canDelete=false): void {
  if(!$rows){empty_state('No requests found.');return;}
- echo '<div class="table-wrap"><table><thead><tr><th>Reference / employee</th><th>Period</th><th>Status</th><th>Submitted</th><th>Action</th></tr></thead><tbody>';
- foreach($rows as $r)echo '<tr><td><strong>'.h(reference($r)).'</strong><small>'.h($r['full_name']).' &middot; '.h($r['department']).'</small></td><td>'.h(period_text($r)).'</td><td>'.badge_state($r['status']).'</td><td>'.h($r['created_at']).'</td><td>'.link_to('request','Open',['id'=>$r['id']],'secondary').'</td></tr>';
+ if($canDelete){
+  echo '<form method="post" id="request-bulk-delete" class="delete-toolbar">';hidden('csrf',csrf());hidden('action','request_delete_preview');
+  echo '<span id="request-selection-count" class="muted" aria-live="polite">Select requests on this page</span><button class="danger" type="submit" id="delete-selected-requests">Delete selected</button></form>';
+ }
+ echo '<div class="table-wrap"><table><thead><tr>'.($canDelete?'<th class="selection-cell"><input type="checkbox" id="request-select-all" aria-label="Select all requests on this page"></th>':'').'<th>Reference / employee</th><th>Period</th><th>Status</th><th>Submitted</th><th>Action</th></tr></thead><tbody>';
+ foreach($rows as $r){
+  echo '<tr>'.($canDelete?'<td class="selection-cell"><input type="checkbox" form="request-bulk-delete" name="ids[]" value="'.h($r['id']).'" aria-label="Select '.h(reference($r)).'"></td>':'').'<td><strong>'.h(reference($r)).'</strong><small>'.h($r['full_name']).' &middot; '.h($r['department']).'</small></td><td>'.h(period_text($r)).'</td><td>'.badge_state($r['status']).'</td><td>'.h($r['created_at']).'</td><td><div class="row-actions">'.link_to('request','Open',['id'=>$r['id']],'secondary');
+  if($canDelete){begin_form('request_delete_preview');hidden('ids[]',$r['id']);end_form('Delete','danger-outline');}
+  echo '</div></td></tr>';
+ }
  echo '</tbody></table></div>';
 }
 function get_text(string $k,int $max=100): string {$v=$_GET[$k]??'';return is_string($v)?substr(trim($v),0,$max):'';}
@@ -92,15 +100,15 @@ function view_requests(array $u): void {
  $departments=[''=>'All departments'];foreach(all('SELECT DISTINCT department FROM employees ORDER BY department') as $d)$departments[$d['department']]=$d['department'];
  echo '<section class="card"><form method="get" class="filters">';hidden('page','requests');input_field('s','Search',$s);select_field('status','Status',$states,$status);input_field('year','Year',$year,'number',false,'min="2000" max="2099"');select_field('quarter','Quarter',[''=>'All',1=>'Q1',2=>'Q2',3=>'Q3',4=>'Q4'],$quarter);select_field('dept','Department',$departments,$dept);echo '<button class="secondary">Filter</button></form>';
  $rows=all('SELECT r.*,e.full_name,e.department FROM requests r JOIN employees e ON e.id=r.employee_id'.($where?' WHERE '.implode(' AND ',$where):'').' ORDER BY r.id DESC LIMIT '.($size+1).' OFFSET '.$offset,$args);
- request_table(array_slice($rows,0,$size));pagination('requests',$offset,$size,['s'=>$s,'status'=>$status,'year'=>$year,'quarter'=>$quarter,'dept'=>$dept],count($rows)>$size);echo '</section>';finish_page($u);
+ request_table(array_slice($rows,0,$size),$u['role']==='admin');pagination('requests',$offset,$size,['s'=>$s,'status'=>$status,'year'=>$year,'quarter'=>$quarter,'dept'=>$dept],count($rows)>$size);echo '</section>';finish_page($u);
 }
 function value_fields(array $keys,array $vals,bool $required): void {
  foreach($keys as $k){$whole=in_array($k,['minor','serious','tardiness'],true);$max=in_array($k,['performance','incentives'],true)?'100':'999999999';input_field('values['.$k.']',labels()[$k],$vals[$k]??'','number',$required,'min="0" max="'.$max.'" step="'.($whole?'1':'0.0001').'"');}
 }
 function view_request(array $u,int $id): void {
- $r=one('SELECT r.*,e.full_name,e.department,e.company,e.email,e.enabled,e.employment_status,e.access_version FROM requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?',[$id]);if(!$r)fail('Request not found.');
+ $r=one('SELECT r.*,e.full_name,e.department,e.email,e.enabled,e.employment_status,e.access_version FROM requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?',[$id]);if(!$r)fail('Request not found.');
  $keys=decoded($r['requested']);$vals=decoded($r['snapshot']);$source=one('SELECT record_values FROM quarterly_records WHERE employee_id=? AND report_year=? AND quarter=?',[$r['employee_id'],$r['report_year'],$r['quarter']]);
- start_page('Request '.$id,$u,'requests');echo link_to('requests','← Back to requests',[],'text-link');heading(reference($r),period_text($r).' | '.$r['full_name']);echo '<div class="detail-grid"><section class="card"><div class="between"><h2>Request information</h2>'.badge_state($r['status']).'</div><dl><dt>Employee</dt><dd>'.h($r['full_name']).'</dd><dt>Company / department</dt><dd>'.h($r['company'].' / '.$r['department']).'</dd><dt>Submitted email</dt><dd>'.h($r['submitted_email']).'</dd><dt>Current registered email</dt><dd>'.h($r['email']??'Not registered').'</dd><dt>Submitted</dt><dd>'.h($r['created_at']).'</dd><dt>Requested records</dt><dd>'.h(implode(', ',array_map(fn($k)=>labels()[$k],$keys))).'</dd></dl>';
+ start_page('Request '.$id,$u,'requests');echo link_to('requests','← Back to requests',[],'text-link');heading(reference($r),period_text($r).' | '.$r['full_name']);echo '<div class="detail-grid"><section class="card"><div class="between"><h2>Request information</h2>'.badge_state($r['status']).'</div><dl><dt>Employee</dt><dd>'.h($r['full_name']).'</dd><dt>Department</dt><dd>'.h($r['department']).'</dd><dt>Submitted email</dt><dd>'.h($r['submitted_email']).'</dd><dt>Current registered email</dt><dd>'.h($r['email']??'Not registered').'</dd><dt>Submitted</dt><dd>'.h($r['created_at']).'</dd><dt>Requested records</dt><dd>'.h(implode(', ',array_map(fn($k)=>labels()[$k],$keys))).'</dd></dl>';
  if($r['submitted_email']!==$r['email'])echo '<div class="notice error">Registered email changed. Confirm the employee identity before verification. The original email will not be used.</div>';
  if($r['remarks'])echo '<div class="notice">'.h($r['remarks']).'</div>';
  echo '</section><section class="card"><h2>Verify &amp; send records</h2>';
@@ -132,12 +140,13 @@ function view_request(array $u,int $id): void {
  if($canRelease&&in_array($r['status'],['for_approval','email_failed'],true)){begin_form('return','stack');hidden('id',$id);text_area('reason','Reason for returning to processing',true);end_form('Return for correction','secondary');}
  begin_form('reject','stack');hidden('id',$id);text_area('reason','Rejection reason (internal HR record)',true);end_form('Reject request','danger');
  begin_form('cancel','stack');hidden('id',$id);text_area('reason','Cancellation reason (internal HR record)',true);end_form('Cancel request','secondary');echo '</div></section>';}
+ if($u['role']==='admin'){echo '<section class="card delete-zone"><div><h2>Delete request</h2><p class="muted">Permanently remove this request without deleting the employee or quarterly source records.</p></div>';begin_form('request_delete_preview');hidden('ids[]',$id);end_form('Delete request','danger-outline');echo '</section>';}
  echo '<section class="card"><h2>Request activity</h2>';audit_table(all('SELECT * FROM audit_log WHERE request_id=? ORDER BY id DESC LIMIT 50',[$id]));echo '</section>';finish_page($u);
 }
 function view_employees(array $u): void {
  start_page('Manage employees',$u,'employees');heading('Manage Employees','Register employee emails and control portal access.');
  $s=get_text('s');$status=get_text('status');$offset=get_offset();$size=50;$args=[];$where=[];
- if($s!==''){$where[]='(full_name LIKE ? OR email LIKE ? OR department LIKE ? OR company LIKE ? OR location LIKE ?)';$args=["%$s%","%$s%","%$s%","%$s%","%$s%"];}
+ if($s!==''){$where[]='(full_name LIKE ? OR email LIKE ? OR department LIKE ? OR location LIKE ?)';$args=["%$s%","%$s%","%$s%","%$s%"];}
  $statuses=[''=>'All','Active'=>'Active','Resigned'=>'Resigned','Terminated'=>'Terminated','Archived'=>'Archived','no_email'=>'No email','disabled'=>'Access disabled'];
  if(in_array($status,['Active','Resigned','Terminated','Archived'],true)){$where[]='employment_status=?';$args[]=$status;}elseif($status==='no_email')$where[]='email IS NULL';elseif($status==='disabled')$where[]='enabled=0';
  $count=one('SELECT COUNT(*) AS total, COUNT(email) AS registered FROM employees');
@@ -145,19 +154,20 @@ function view_employees(array $u): void {
  echo '<section class="card"><div class="between"><h2>Employee masterlist</h2><div class="filters">'.link_to('employee_sync','Sync from Monday.com',[],'primary').link_to('employee','+ Add employee',[],'secondary').'</div></div><form method="get" class="filters">';hidden('page','employees');input_field('s','Search name, email or department',$s);select_field('status','Filter',$statuses,$status);echo '<button class="secondary">Search</button></form>';
  $rows=all('SELECT * FROM employees'.($where?' WHERE '.implode(' AND ',$where):'').' ORDER BY full_name,id LIMIT '.($size+1).' OFFSET '.$offset,$args);
  if(!$rows)empty_state('No matching employees. Add an employee or sync from Monday.com.');
- else{echo '<div class="table-wrap"><table><thead><tr><th>Employee</th><th>Registered Google email</th><th>Employment</th><th>Portal access</th><th>Action</th></tr></thead><tbody>';foreach(array_slice($rows,0,$size) as $e)echo '<tr><td><strong>'.h($e['full_name']).'</strong><small>'.h($e['company'].' / '.$e['department']).'</small></td><td>'.h($e['email']??'Not registered').'</td><td>'.h($e['employment_status']).'</td><td>'.(active_employee($e)?'<span class="pill state-completed">Enabled</span>':'<span class="pill">Unavailable</span>').'</td><td>'.link_to('employee','Edit',['id'=>$e['id']],'secondary').'</td></tr>';echo '</tbody></table></div>';}
+ else{echo '<div class="table-wrap"><table><thead><tr><th>Employee</th><th>Registered Google email</th><th>Employment</th><th>Portal access</th><th>Action</th></tr></thead><tbody>';foreach(array_slice($rows,0,$size) as $e)echo '<tr><td><strong>'.h($e['full_name']).'</strong><small>'.h($e['department']).'</small></td><td>'.h($e['email']??'Not registered').'</td><td>'.h($e['employment_status']).'</td><td>'.(active_employee($e)?'<span class="pill state-completed">Enabled</span>':'<span class="pill">Unavailable</span>').'</td><td>'.link_to('employee','Edit',['id'=>$e['id']],'secondary').'</td></tr>';echo '</tbody></table></div>';}
  pagination('employees',$offset,$size,['s'=>$s,'status'=>$status],count($rows)>$size);echo '</section><section class="card"><h2>Export</h2><p class="muted">Download the current MyRecords employee masterlist.</p>';begin_form('employee_export');end_form('Export employee masterlist','secondary');echo '</section>';finish_page($u);
 }
 function view_employee(array $u,int $id): void {
- $e=$id?one('SELECT * FROM employees WHERE id=?',[$id]):['full_name'=>'','company'=>'RS8 Moto Corp','department'=>'','position'=>'','location'=>'','email'=>'','employment_status'=>'Active','enabled'=>1];
+ $e=$id?one('SELECT * FROM employees WHERE id=?',[$id]):['full_name'=>'','department'=>'','position'=>'','location'=>'','email'=>'','employment_status'=>'Active','enabled'=>1];
  if(!$e)fail('Employee not found.');
  start_page($id?'Edit employee':'Add employee',$u,'employees');echo link_to('employees','← Back to employees',[],'text-link');heading($id?'Edit employee':'Add employee',$id?$e['full_name']:'Register an authorized employee account.');
  echo '<section class="card narrow">';begin_form('employee_save','stack');hidden('id',$id?:'');echo '<div class="two-col">';
- input_field('full_name','Full name',$e['full_name'],'text',true,'maxlength="180"');input_field('company','Company',$e['company'],'text',true,'maxlength="120"');input_field('department','Department / Business Unit',$e['department'],'text',true,'maxlength="120"');input_field('position','Position',$e['position'],'text',false,'maxlength="120"');input_field('location','Location',$e['location'],'text',false,'maxlength="120"');input_field('email','Registered Google email',$e['email'],'email',false,'maxlength="254"');select_field('employment_status','Employment status',array_combine(['Active','Resigned','Terminated','Archived'],['Active','Resigned','Terminated','Archived']),$e['employment_status'],true);echo '</div>';
+ input_field('full_name','Full name',$e['full_name'],'text',true,'maxlength="180"');input_field('department','Department / Business Unit',$e['department'],'text',true,'maxlength="120"');input_field('position','Position',$e['position'],'text',false,'maxlength="120"');input_field('location','Location',$e['location'],'text',false,'maxlength="120"');input_field('email','Registered Google email',$e['email'],'email',false,'maxlength="254"');select_field('employment_status','Employment status',array_combine(['Active','Resigned','Terminated','Archived'],['Active','Resigned','Terminated','Archived']),$e['employment_status'],true);echo '</div>';
  check_field('enabled','Enable employee portal access',(bool)$e['enabled']);
  if($id){echo '<div class="notice">Changing the registered email or access will invalidate old sessions and return pending requests to processing. Existing completed history is retained. Verify identity before saving.</div>';text_area('reason','Reason (required for email or access changes)');}
  end_form('Save employee');echo '</section>';
- if($id){echo '<section class="card"><h2>Employee request history</h2>';request_table(all('SELECT r.*,e.full_name,e.department FROM requests r JOIN employees e ON e.id=r.employee_id WHERE r.employee_id=? ORDER BY r.id DESC LIMIT 100',[$id]));echo '</section><section class="card"><h2>Account change history</h2>';audit_table(all("SELECT * FROM audit_log WHERE employee_id=? AND event IN ('employee_email_changed','employee_access_changed','employee_created','employee_imported','employee_monday_created','employee_monday_linked','employee_monday_updated') ORDER BY id DESC LIMIT 100",[$id]));echo '</section>';}
+ if($id){echo '<section class="card narrow delete-zone"><div><h2>Delete employee</h2><p class="muted">Only unlinked local employees can be permanently deleted. Review related requests and quarterly records before removal. Linked Monday employees should be archived or disabled.</p></div>';begin_form('employee_delete_preview');hidden('id',$id);end_form('Delete employee','danger-outline');echo '</section>';}
+ if($id){echo '<section class="card"><h2>Employee request history</h2>';request_table(all('SELECT r.*,e.full_name,e.department FROM requests r JOIN employees e ON e.id=r.employee_id WHERE r.employee_id=? ORDER BY r.id DESC LIMIT 100',[$id]));echo '</section><section class="card"><h2>Account change history</h2>';audit_table(all("SELECT * FROM audit_log WHERE employee_id=? AND event IN ('employee_email_changed','employee_access_changed','employee_created','employee_imported','employee_monday_created','employee_monday_linked','employee_monday_updated','employee_deleted') ORDER BY id DESC LIMIT 100",[$id]));echo '</section>';}
  finish_page($u);
 }
 function view_quarterly(array $u): void {
@@ -190,6 +200,6 @@ function audit_table(array $rows): void {
 function view_audit(array $u): void {
  start_page('Audit trail',$u,'audit');heading('Audit Trail / Email Log','Review recorded activity and mail acceptance or failure.');
  $event=get_text('event',60);$offset=get_offset();$size=50;
- echo '<section class="card"><form method="get" class="filters">';hidden('page','audit');select_field('event','Activity',[''=>'All activities','email_accepted'=>'Email accepted','email_failed'=>'Email failed','release_approved'=>'Release approved','employee_email_changed'=>'Email changed','employee_access_changed'=>'Access changed','request_submitted'=>'Request submitted','records_verified'=>'Records verified','records_email_accepted'=>'Records email accepted','legacy_email_failed'=>'Legacy email failed','records_viewed'=>'Records viewed (legacy)'],$event);echo '<button class="secondary">Filter</button></form>';
+ echo '<section class="card"><form method="get" class="filters">';hidden('page','audit');select_field('event','Activity',[''=>'All activities','email_accepted'=>'Email accepted','email_failed'=>'Email failed','release_approved'=>'Release approved','employee_email_changed'=>'Email changed','employee_access_changed'=>'Access changed','request_submitted'=>'Request submitted','request_deleted'=>'Request deleted','employee_deleted'=>'Employee deleted','records_verified'=>'Records verified','records_email_accepted'=>'Records email accepted','legacy_email_failed'=>'Legacy email failed','records_viewed'=>'Records viewed (legacy)'],$event);echo '<button class="secondary">Filter</button></form>';
  $rows=all('SELECT * FROM audit_log'.($event!==''?' WHERE event=?':'').' ORDER BY id DESC LIMIT '.($size+1).' OFFSET '.$offset,$event!==''?[$event]:[]);audit_table(array_slice($rows,0,$size));pagination('audit',$offset,$size,['event'=>$event],count($rows)>$size);echo '</section>';finish_page($u);
 }

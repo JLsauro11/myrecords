@@ -3,6 +3,13 @@ document.addEventListener('DOMContentLoaded',()=>{
  const master=document.getElementById('select-all');
  const records=[...document.querySelectorAll('input[name="records[]"]')];
  if(master){const refresh=()=>{master.checked=records.length>0&&records.every(x=>x.checked);master.indeterminate=records.some(x=>x.checked)&&!master.checked;};master.addEventListener('change',()=>records.forEach(x=>x.checked=master.checked));records.forEach(x=>x.addEventListener('change',refresh));refresh();}
+ const requestBulk=document.getElementById('request-bulk-delete');
+ if(requestBulk){
+  const all=document.getElementById('request-select-all'),button=document.getElementById('delete-selected-requests'),counter=document.getElementById('request-selection-count');
+  const selected=[...document.querySelectorAll('input[form="request-bulk-delete"][name="ids[]"]')];
+  const update=()=>{const n=selected.filter(x=>x.checked).length;all.checked=selected.length>0&&n===selected.length;all.indeterminate=n>0&&n<selected.length;button.disabled=n===0;counter.textContent=n+' selected of '+selected.length+' on this page';};
+  all.addEventListener('change',()=>{selected.forEach(x=>x.checked=all.checked);update();});selected.forEach(x=>x.addEventListener('change',update));window.addEventListener('pageshow',update);update();
+ }
  const usage=document.getElementById('email-usage');
  if(!usage)return;
  const el=id=>document.getElementById(id);
