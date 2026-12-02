@@ -74,7 +74,7 @@ function send_verified_request(): never {
  $retry=field('action',40)==='retry_email';
  // Read Monday outside the write transaction, then revalidate the mapping and identity under locks.
  $prepared=$retry?null:monday_report_prepare_release($id);
- $result=transactional(function()use($u,$id,$retry,$prepared){
+ try{$result=brevo_with_send_guard(fn()=>transactional(function()use($u,$id,$retry,$prepared){
   [$r,$e]=locked_request($id);
   assert_state($r,$retry?['email_failed']:['pending','processing','for_approval']);
   assert_releasable_fields(decoded($r['requested']));
@@ -99,14 +99,14 @@ function send_verified_request(): never {
   query("UPDATE requests SET status='completed',sent_at=CURRENT_TIMESTAMP,remarks=NULL WHERE id=?",[$id]);
   audit('email_accepted',(int)$e['id'],$id,['recipient'=>$e['email'],'mode'=>'records_in_email']);
   audit('records_email_accepted',(int)$e['id'],$id,['recipient'=>$e['email']]);return true;
- });
+ }));}catch(BrevoCreditBlocked $err){flash($err->getMessage(),'error');go('request',['id'=>$id]);}
  flash($result?'Records verified, approved and sent to the registered email.':'Email acceptance was not confirmed. Check Brevo logs before retrying to avoid a duplicate email.',$result?'success':'error');go('request',['id'=>$id]);
 }
 // Old completed requests contain a portal link only. HR may explicitly send the
 // original approved snapshot once in the new email format; never auto-resend.
 function send_legacy_copy(): never {
  require_identity('staff',['admin','processor','approver']);$id=ident($_POST['id']??null);
- $result=transactional(function()use($id){
+ try{$result=brevo_with_send_guard(fn()=>transactional(function()use($id){
   [$r,$e]=locked_request($id);assert_state($r,['completed']);assert_releasable_fields(decoded($r['requested']));release_identity($e);
   if($r['verified_email']!==$e['email']||(int)$r['verified_version']!==(int)$e['access_version'])fail('The registered account has changed since the original release. Ask the employee to submit a new request.');
   if(one("SELECT id FROM audit_log WHERE request_id=? AND event='records_email_accepted' LIMIT 1",[$id]))fail('A records email has already been accepted for this request.');
@@ -114,7 +114,7 @@ function send_legacy_copy(): never {
   audit('legacy_email_requested',(int)$e['id'],$id);
   try{send_release_email($e['email'],$r);}catch(Throwable $err){audit('legacy_email_failed',(int)$e['id'],$id);return false;}
   audit('records_email_accepted',(int)$e['id'],$id,['recipient'=>$e['email'],'mode'=>'legacy_copy']);return true;
- });
+ }));}catch(BrevoCreditBlocked $err){flash($err->getMessage(),'error');go('request',['id'=>$id]);}
  flash($result?'Original verified records sent by email. Historical completion is unchanged.':'Email acceptance was not confirmed. Check Brevo logs before trying again.',$result?'success':'error');go('request',['id'=>$id]);
 }
 function change_request(string $act): never {

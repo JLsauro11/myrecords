@@ -118,10 +118,50 @@ document.addEventListener('DOMContentLoaded',()=>{
   const hint=action==='submit'?document.getElementById('portal-submit-hint'):null;
   const sync=()=>{
    const missingConsent=consent.some(c=>!c.checked),missingChoice=choice.length>0&&!choice.some(c=>c.checked),missingPeriod=period!==null&&!period.value;
-   submit.disabled=missingConsent||missingChoice||missingPeriod||(resolveEmployee!==null&&!resolveEmployee.value);
+   submit.disabled=missingConsent||missingChoice||missingPeriod||(resolveEmployee!==null&&!resolveEmployee.value)||form.querySelector('.release-credit')?.dataset.creditBlocked==='yes';
    if(hint){const text=missingPeriod?'Choose a reporting period to continue.':missingChoice?'Select at least one record to continue.':missingConsent?'Acknowledge the privacy notice to continue.':'Ready to submit your request.';hint.hidden=false;if(hint.textContent!==text)hint.textContent=text;}
   };
-  form.addEventListener('change',sync);form.addEventListener('input',sync);window.addEventListener('pageshow',sync);sync();
+  form.addEventListener('change',sync);form.addEventListener('input',sync);form.addEventListener('creditchange',sync);window.addEventListener('pageshow',sync);sync();
+ }
+ // Request-page credit guard: independent of the notification feed and
+ // dashboard. Re-enabling requires both credits and the original confirmation.
+ const creditPanels=[...document.querySelectorAll('.release-credit')];
+ if(creditPanels.length){
+  let checking=false,expired=false;
+  function renderCredit(data){
+   const level=data?.credit_level||'unknown';
+   const allowed=['available','low','critical','not_brevo'].includes(level);
+   const remaining=data?.remaining;
+   const daily=data?.status==='daily'&&Number.isSafeInteger(remaining)&&remaining>=0;
+   for(const panel of creditPanels){
+    const status=panel.querySelector('.release-credit-status'),title=status.querySelector('strong'),detail=status.querySelector('span'),refresh=panel.querySelector('.credit-refresh');
+    panel.dataset.creditBlocked=allowed?'no':'yes';panel.dataset.level=level;
+    status.hidden=level==='available'||level==='not_brevo';
+    title.textContent=level==='low'?'Low email credits':level==='critical'?'Critical email credits':level==='exhausted'?(daily?'Daily email limit reached':'Email credits exhausted'):'Email credit status unavailable';
+    detail.textContent=level==='low'||level==='critical'?(daily?remaining+' email credits remaining today.':'Email credits are low.'):level==='exhausted'?'Sending is paused. This request will remain unchanged. Refresh when credits return.':level==='unknown'?'Refresh credits before sending.':'';
+    refresh.disabled=expired;panel.hidden=level==='not_brevo'||level==='available';
+    panel.closest('form').dispatchEvent(new Event('creditchange'));
+   }
+  }
+  async function refreshCredit(force=false){
+   if(checking||expired)return;checking=true;
+   for(const p of creditPanels)p.querySelector('.credit-refresh').disabled=true;
+   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+   try{
+    const r=await fetch('/index.php?page=email_usage'+(force?'&refresh=1':''),{credentials:'same-origin',cache:'no-store',signal:controller.signal});
+    if(r.status===403)expired=true;
+    if(!r.ok)throw Error('Unavailable');
+    renderCredit(await r.json());
+   }catch{renderCredit({credit_level:'unknown'});}
+   finally{clearTimeout(timeout);checking=false;for(const p of creditPanels)p.querySelector('.credit-refresh').disabled=expired;}
+  }
+  for(const panel of creditPanels){
+   panel.querySelector('.credit-refresh').addEventListener('click',()=>refreshCredit(true));
+   panel.closest('form').addEventListener('submit',e=>{if(panel.dataset.creditBlocked==='yes')e.preventDefault();});
+  }
+  refreshCredit();setInterval(()=>{if(!document.hidden)refreshCredit();},15000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCredit();});
+  window.addEventListener('pageshow',e=>{if(e.persisted)refreshCredit();});
  }
  const usage=document.getElementById('email-usage');
  if(!usage)return;
@@ -175,20 +215,20 @@ document.addEventListener('DOMContentLoaded',()=>{
   authExpired=data.status==='unauthorized';
   status(messages[data.status]||messages.unavailable);
  }
- async function refresh(){
+ async function refresh(force=false){
   if(busy||authExpired)return;
   busy=true;lastAttempt=Date.now();btn.disabled=true;
   clear();status('Checking Brevo credits...');
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
   try{
-   const res=await fetch('/index.php?page=email_usage',{method:'GET',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'},signal:controller.signal});
+   const res=await fetch('/index.php?page=email_usage'+(force?'&refresh=1':''),{method:'GET',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'},signal:controller.signal});
    if(res.status===403){show({status:'unauthorized'});return;}
    if(!res.ok)throw new Error('Unavailable');
    show(await res.json());
   }catch(e){clear();status(messages.unavailable);}
   finally{clearTimeout(timeout);busy=false;btn.disabled=authExpired;}
  }
- btn.addEventListener('click',refresh);
+ btn.addEventListener('click',()=>refresh(true));
  refresh();
  setInterval(()=>{if(!document.hidden&&Date.now()-lastAttempt>=55000)refresh();},60000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastAttempt>=60000)refresh();});

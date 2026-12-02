@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 defined('MYRECORDS') || exit;
+require_once __DIR__.'/email_usage.php';
 
 // Keep all notification state private. No external provider credentials are needed.
 function hr_notice_ready(): bool {
@@ -33,7 +34,13 @@ function hr_notice_feed(int $staffId): array {
  $worker=one('SELECT last_run_at,last_success_at,last_status,last_accepted,last_retry,TIMESTAMPDIFF(SECOND,last_run_at,NOW()) AS age FROM hr_push_worker_state WHERE id=1');
  $scheduler=!$worker||$worker['last_run_at']===null?'not_seen':((int)$worker['age']>180?'delayed':($worker['last_status']==='error'?'error':($worker['last_status']==='running'?'running':'active')));
  $map=fn($r)=>['id'=>(string)$r['id'],'reference'=>reference($r),'period'=>period_text($r),'status'=>state_text($r['status']),'created_at'=>$r['created_at'],'unread'=>(bool)$r['unread']];
- return ['status'=>'ok','scheduler'=>$scheduler,'total'=>(int)$counts['total'],'unread'=>$unread,'items'=>array_map($map,$items),'unread_items'=>array_map($map,$unreadItems)];
+ $credits=hr_credit_feed($staffId);
+ $merge=function(array $a,array $b): array {
+  $rows=array_merge($a,$b);
+  usort($rows,fn($x,$y)=>strcmp($y['created_at'],$x['created_at'])?:strnatcmp($y['id'],$x['id']));
+  return array_slice($rows,0,20);
+ };
+ return ['status'=>'ok','scheduler'=>$scheduler,'total'=>(int)$counts['total']+$credits['total'],'unread'=>$unread+$credits['unread'],'items'=>$merge(array_map($map,$items),$credits['items']),'unread_items'=>$merge(array_map($map,$unreadItems),$credits['unread_items'])];
 }
 function hr_notice_read(int $staffId,?int $id=null): void {
  if($id===null)query('INSERT IGNORE INTO hr_notification_reads(staff_id,request_id) SELECT ?,request_id FROM hr_notification_events',[$staffId]);
@@ -127,7 +134,8 @@ function hr_notice_endpoint(): never {
    check_csrf();$op=field('op',24);
    switch($op){
     case 'read':hr_notice_read((int)$u['id'],ident($_POST['id']??null));$result=['status'=>'ok'];break;
-    case 'read_all':hr_notice_read((int)$u['id']);$result=['status'=>'ok'];break;
+    case 'credit_read':hr_credit_read((int)$u['id'],ident($_POST['id']??null));$result=['status'=>'ok'];break;
+    case 'read_all':hr_notice_read((int)$u['id']);hr_credit_read((int)$u['id']);$result=['status'=>'ok'];break;
     case 'prepare':$result=['status'=>'ok','public_key'=>hr_push_key(true)['public']];break;
     case 'subscribe':
      $key=hr_push_key(false);if(!$key||!hash_equals($key['public'],field('public_key',100)))fail('Push key changed. Enable notifications again.');
@@ -185,7 +193,11 @@ function hr_push_run(?callable $transport=null,?int $requestId=null,int $budgetM
    $delay=($code===0||$code>=500)?min(300,30*(2**$attempts)):300;
    query('UPDATE hr_push_jobs SET attempts=attempts+1,next_attempt_at=TIMESTAMPADD(SECOND,?,NOW()) WHERE endpoint_hash=? AND request_id=?',[$delay,$j['endpoint_hash'],$j['request_id']]);$result['retry']++;
   }
-  if($cron)query("UPDATE hr_push_worker_state SET last_success_at=NOW(),last_status='ok',last_accepted=?,last_retry=? WHERE id=1",[$result['accepted'],$result['retry']]);
+  if($cron){
+   $creditResult=hr_credit_push_run($transport,$deadline);
+   foreach($creditResult as $k=>$v)$result[$k]+=$v;
+   query("UPDATE hr_push_worker_state SET last_success_at=NOW(),last_status='ok',last_accepted=?,last_retry=? WHERE id=1",[$result['accepted'],$result['retry']]);
+  }
   return $result;
  }catch(Throwable $e){if($cron)try{query("UPDATE hr_push_worker_state SET last_status='error' WHERE id=1");}catch(Throwable $ignored){}throw $e;}
  finally{one('SELECT RELEASE_LOCK(?) AS released',[$lock]);}

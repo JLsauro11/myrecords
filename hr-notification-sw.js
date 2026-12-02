@@ -3,7 +3,7 @@ self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
 self.addEventListener('push',event=>{
  event.waitUntil(self.registration.showNotification('RS8 MyRecords',{
-  body:'New records request. Open MyRecords to review.',
+  body:'New HR notification. Open MyRecords to review.',
   icon:'/assets/favicon.svg',tag:'myrecords-hr-request',
   data:{url:'/index.php?page=requests'}
  }));

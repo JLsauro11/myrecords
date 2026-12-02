@@ -5,7 +5,7 @@ require __DIR__.'/app/bootstrap.php';
 require __DIR__.'/app/smtp.php';
 require __DIR__.'/app/actions.php';
 require __DIR__.'/app/views.php';
-require __DIR__.'/app/email_usage.php';
+require_once __DIR__.'/app/email_usage.php';
 require __DIR__.'/app/monday_employees.php';
 require __DIR__.'/app/monday_sync.php';
 require __DIR__.'/app/monday_reports.php';

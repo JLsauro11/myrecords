@@ -46,6 +46,34 @@ ncheck($early['accepted']===0,'Fast path respects future retry time');
 query('UPDATE hr_push_jobs SET next_attempt_at=NOW() WHERE request_id=?',[$id2]);
 $recovered=hr_push_run(fn()=>201);
 ncheck($recovered['accepted']===2,'Cron retries and removes failed immediate jobs');
+ncheck(hr_credit_ready(),'Credit alert schema');
+$guardConfig=config();$guardConfig['smtp_host']='smtp-relay.brevo.com';
+$sentCalls=0;$send=function()use(&$sentCalls){$sentCalls++;return 'accepted';};
+foreach([['status'=>'daily','limit'=>300,'used'=>300,'remaining'=>0],['status'=>'unavailable']] as $blocked){
+ try{brevo_with_send_guard($send,fn($c,$age)=>$blocked,$guardConfig);throw new RuntimeException('Expected credit block');}catch(BrevoCreditBlocked $e){}
+}
+ncheck($sentCalls===0,'Blocked balance never invokes release callback');
+$oneCredit=['status'=>'daily','limit'=>300,'used'=>299,'remaining'=>1];
+ncheck(brevo_with_send_guard($send,function($c,$age)use($oneCredit){ncheck($age===0,'Server requires fresh account check');return $oneCredit;},$guardConfig)==='accepted'&&$sentCalls===1,'One credit allows release callback');
+
+$observe=function(int $remaining,int $at) {
+ hr_credit_observe(['status'=>'daily','limit'=>300,'used'=>300-$remaining,'remaining'=>$remaining,'checked_at'=>$at],str_repeat('a',64));
+};
+$t=time();$observe(31,$t);$observe(30,$t+1);$observe(30,$t+1);$observe(10,$t+2);$observe(0,$t+3);$observe(0,$t+3);
+$observe(50,$t+2); // stale observations must not announce restoration.
+$observe(1,$t+4);$observe(300,$t+5);
+$events=all('SELECT id,kind FROM hr_credit_events ORDER BY id');
+ncheck(array_column($events,'kind')===['low','exhausted','restored'],'Only three transitions, no duplicate or stale alerts');
+$feed=hr_notice_feed((int)$a['id']);ncheck(in_array('credit:'.$events[0]['id'],array_column($feed['items'],'id'),true),'Credit alert appears in shared notification feed');
+hr_credit_read((int)$a['id'],(int)$events[0]['id']);
+ncheck(!in_array('credit:'.$events[0]['id'],array_column(hr_notice_feed((int)$a['id'])['unread_items'],'id'),true),'Per-staff credit read');
+ncheck(in_array('credit:'.$events[0]['id'],array_column(hr_notice_feed((int)$b['id'])['unread_items'],'id'),true),'Other HR staff remain unread');
+$creditPush=hr_push_run(fn()=>201);
+ncheck($creditPush['accepted']===5,'Credit alerts use existing push scheduler, suppress read event');
+ncheck(hr_push_run(fn()=>201)['accepted']===0,'Credit push not repeated after acceptance');
+hr_credit_read((int)$a['id']);ncheck(hr_credit_feed((int)$a['id'])['unread']===0,'Mark all credit alerts read');
+query('DELETE FROM hr_credit_events');
+query("UPDATE hr_credit_state SET account_key='',last_level='unknown',observed_at=0 WHERE id=1");
 query('DELETE FROM requests WHERE id=?',[$id2]);
 query('DELETE FROM requests WHERE id=?',[$id]);ncheck(!one('SELECT 1 FROM hr_notification_events WHERE request_id=?',[$id]),'Request deletion cascades only notification state');
 $_SESSION['hr_push_device']=$ha;hr_push_revoke_current($a);ncheck(!one('SELECT 1 FROM hr_push_subscriptions WHERE endpoint_hash=?',[$ha]),'Sign out revokes current device');

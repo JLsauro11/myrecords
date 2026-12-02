@@ -88,6 +88,16 @@ $v=brevo_usage_from_account($x,$login);check($v['status']==='other_plan'&&!isset
 check(brevo_account_usage(['smtp_host'=>'smtp-relay.brevo.com','smtp_user'=>$login])['status']==='not_configured','Optional API key');
 check(brevo_account_usage(['smtp_host'=>'smtp.hostinger.com'])['status']==='not_brevo','Other SMTP provider');
 $cache=['fingerprint'=>'test','result'=>['status'=>'daily','checked_at'=>100]];
+foreach([300=>'available',31=>'available',30=>'low',11=>'low',10=>'critical',1=>'critical',0=>'exhausted'] as $n=>$level){
+ $usage=['status'=>'daily','limit'=>300,'remaining'=>$n,'used'=>300-$n];
+ check(brevo_credit_level($usage)===$level,'Credit threshold '.$n);
+ if($n===0)expect_failure(fn()=>brevo_require_send_credit($usage));else brevo_require_send_credit($usage);
+}
+foreach(['access_denied','unavailable','not_configured','account_mismatch','rate_limited'] as $status)expect_failure(fn()=>brevo_require_send_credit(['status'=>$status]));
+brevo_require_send_credit(['status'=>'not_brevo']);
+check(brevo_credit_level(['status'=>'daily','limit'=>300,'remaining'=>0,'used'=>0])==='unknown','Inconsistent balance never unlocks send');
+check(brevo_credit_transition('unknown','low')==='low'&&brevo_credit_transition('available','critical')==='low'&&brevo_credit_transition('low','critical')===null,'Only one low-credit alert per threshold crossing');
+check(brevo_credit_transition('critical','exhausted')==='exhausted'&&brevo_credit_transition('exhausted','exhausted')===null&&brevo_credit_transition('exhausted','critical')==='restored','Exhaustion and restoration transitions');
 check(usage_cache_hit($cache,'test',60,159)&&!usage_cache_hit($cache,'test',60,160)&&!usage_cache_hit($cache,'wrong',60,101),'Cache expiry and config invalidation');
 echo "MyRecords smoke checks passed.\n";
 

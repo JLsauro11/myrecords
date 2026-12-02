@@ -438,3 +438,18 @@ footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;border
 .hr-notification-toast{position:fixed;right:20px;bottom:20px;z-index:80;background:#202938;color:#fff;border-left:4px solid #d93654;border-radius:11px;padding:15px 18px;box-shadow:0 10px 25px #18283e30;font-size:13px;max-width:calc(100vw - 40px)}
 .hr-notifications button:focus-visible,.hr-notifications a:focus-visible{outline:2px solid #bd1531;outline-offset:2px}
 @media(max-width:600px){.hr-bell{width:39px;height:39px}.header-context{gap:7px}.hr-notification-panel{position:fixed;top:119px;right:13px;max-height:calc(100dvh - 135px);width:calc(100vw - 26px)}.hr-notification-heading{padding:15px 12px;gap:8px}.hr-heading-icon{width:37px;height:37px}.hr-heading-copy h2{font-size:17px}.hr-heading-copy small{font-size:10px}.hr-text-button{padding:7px;font-size:10px}.hr-notification-tabs{padding:10px 13px 5px}.hr-notification-footer{padding:12px 13px}.hr-notification-message{padding:17px 20px 21px}.hr-notification-list{max-height:32vh}.hr-push-controls{margin-top:12px;padding-top:12px}}
+
+/* Email-credit alerts and request-local release gate. */
+.release-credit{width:100%;max-width:100%;display:flex;flex-direction:column;align-items:flex-start;gap:9px}
+.release-credit-status{padding:11px 13px;background:#f4f6f9;border:1px solid #e0e5ec;border-radius:10px;color:#43536a;display:grid;gap:4px;width:100%;font-size:12px;line-height:1.5}
+.release-credit-status strong{font-size:13px}
+.release-credit-status span:empty{display:none}
+.release-credit[data-level=low] .release-credit-status,.release-credit[data-level=critical] .release-credit-status{background:#fffbeb;border-color:#ead7a2;color:#80550b}
+.release-credit[data-level=critical] .release-credit-status{background:#fff3e7;border-color:#efd1b1;color:#a05016}
+.release-credit[data-level=exhausted] .release-credit-status{background:#fff0f2;border-color:#efcbd3;color:#a0243c}
+.release-credit[hidden],.release-credit-status[hidden]{display:none!important}
+.credit-refresh{font-size:12px}
+.credit-alert[data-level=low] .hr-item-symbol{background:#fff2d5;color:#98651b}
+.credit-alert[data-level=exhausted] .hr-item-symbol{background:#fbe4e9;color:#b21e3e}
+.credit-alert[data-level=restored] .hr-item-symbol{background:#e1f4e9;color:#176b4d}
+@media(max-width:600px){.release-credit .credit-refresh{min-height:44px;width:100%}}

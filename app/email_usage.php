@@ -7,6 +7,7 @@ defined('MYRECORDS') || exit;
 const BREVO_FREE_DAILY_LIMIT = 300;
 const BREVO_USAGE_TTL = 60;
 const BREVO_SESSION_TTL = 120;
+require_once __DIR__.'/email_credits.php';
 
 function usage_status(string $status): array {return ['status'=>$status];}
 
@@ -79,7 +80,7 @@ function usage_cache_hit(mixed $entry,string $fingerprint,int $ttl,int $now): bo
  return is_int($checked)&&$checked<=$now&&$now-$checked<$ttl;
 }
 
-function brevo_account_usage(array $c): array {
+function brevo_account_usage(array $c,?int $maxAge=null): array {
  $host=strtolower(trim((string)($c['smtp_host']??'')));
  if(!in_array($host,['smtp-relay.brevo.com','smtp-relay.sendinblue.com'],true))return usage_status('not_brevo');
  $key=trim((string)($c['brevo_api_key']??''));
@@ -89,7 +90,7 @@ function brevo_account_usage(array $c): array {
  $fingerprint=hash('sha256',json([$c['base_url']??'',$host,$login,$key]));
  $fetch=function()use($key,$login): array {
   try{$result=brevo_fetch_usage($key,$login);}catch(Throwable $e){$result=usage_status('unavailable');}
-  $result['checked_at']=time();return $result;
+  $result['observed_at']=(int)floor(microtime(true)*1000000);$result['checked_at']=intdiv($result['observed_at'],1000000);return $result;
  };
  // Share a short cache among HR sessions. It contains only sanitized balances,
  // status, timestamps and a configuration fingerprint, never the API key.
@@ -103,7 +104,7 @@ function brevo_account_usage(array $c): array {
     rewind($fp);
     $raw=stream_get_contents($fp,65536);
     $entry=is_string($raw)?json_decode($raw,true):null;
-    if(usage_cache_hit($entry,$fingerprint,BREVO_USAGE_TTL,time()))return $entry['result'];
+    if(usage_cache_hit($entry,$fingerprint,$maxAge??BREVO_USAGE_TTL,time()))return $entry['result'];
     $result=$fetch();
     $payload=json(['fingerprint'=>$fingerprint,'result'=>$result]);
     rewind($fp);
@@ -116,11 +117,19 @@ function brevo_account_usage(array $c): array {
  // On a read-only private directory, use a longer session cache rather than
  // make the dashboard or email sending depend on the cache file's permissions.
  $entry=$_SESSION['brevo_usage_cache']??null;
- if(usage_cache_hit($entry,$fingerprint,BREVO_SESSION_TTL,time()))return $entry['result'];
+ if(usage_cache_hit($entry,$fingerprint,$maxAge??BREVO_SESSION_TTL,time()))return $entry['result'];
  $result=$fetch();$_SESSION['brevo_usage_cache']=['fingerprint'=>$fingerprint,'result'=>$result];
  return $result;
 }
 
+function brevo_invalidate_usage(): void {
+ unset($_SESSION['brevo_usage_cache']);
+ $path=dirname(__DIR__,2).'/.myrecords-brevo-usage-cache.json';
+ // Do not unlink a locked cache file. Mark it empty under its existing lock.
+ if(!is_file($path))return;
+ $fp=@fopen($path,'r+');if($fp===false)return;
+ try{if(flock($fp,LOCK_EX)){@ftruncate($fp,0);@fflush($fp);}}finally{fclose($fp);}
+}
 function email_usage_endpoint(): never {
  header('Content-Type: application/json; charset=UTF-8');
  if($_SERVER['REQUEST_METHOD']!=='GET'){http_response_code(405);header('Allow: GET');echo json(usage_status('unavailable'));exit;}
@@ -129,7 +138,8 @@ function email_usage_endpoint(): never {
   $last=$_SESSION['identity']['last']??null;
   $u=require_identity('staff',['admin','processor','approver']);
   if(is_int($last))$_SESSION['identity']['last']=$last;
-  echo json(brevo_account_usage(config()));
+  $usage=brevo_monitored_usage(config(),($_GET['refresh']??null)==='1'?5:null);
+  echo json($usage+['credit_level'=>brevo_credit_level($usage)]);
  }catch(DomainException $e){http_response_code(403);echo json(usage_status('unauthorized'));}
  catch(Throwable $e){http_response_code(503);echo json(usage_status('unavailable'));}
  exit;

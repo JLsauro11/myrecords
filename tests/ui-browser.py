@@ -36,7 +36,8 @@ with sync_playwright() as p:
         page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        page.route("**/index.php?page=email_usage", lambda r: r.fulfill(json={"status":"daily","limit":300,"used":4,"remaining":296,"checked_at":1796083200}))
+        credit = {"status":"daily","limit":300,"used":4,"remaining":296,"checked_at":1796083200,"credit_level":"available"}
+        page.route("**/index.php?page=email_usage*", lambda r: r.fulfill(json=credit))
         fixture = [{"id":"123","reference":"MR-2026-000123","period":"Q3 2026","status":"Pending","created_at":"2026-12-01 12:00:00","unread":True},{"id":"122","reference":"MR-2026-000122","period":"Q3 2026","status":"Completed","created_at":"2026-12-01 11:00:00","unread":False}]
         def notifications(route):
             if route.request.method == "POST" and "op=read_all" in (route.request.post_data or ""):
@@ -90,6 +91,30 @@ with sync_playwright() as p:
                 assert "93.21%" not in page.content()
             if name == "request-detail":
                 submit = page.get_by_role("button", name="Verify & Send Email")
+                assert submit.is_disabled()
+                page.locator("input[name=verified]").check()
+                assert submit.is_enabled()
+                # Zero credits may arrive after review. Existing confirmation is
+                # retained but cannot bypass the credit gate.
+                credit.update(remaining=0,used=300,credit_level="exhausted")
+                page.locator(".release-credit-status").wait_for(state="visible",timeout=20000)
+                assert page.get_by_text("Daily email limit reached",exact=True).is_visible()
+                assert submit.is_disabled()
+                page.locator("input[name=verified]").uncheck()
+                page.locator("input[name=verified]").check()
+                assert submit.is_disabled()
+                credit.update(remaining=10,used=290,credit_level="critical")
+                page.get_by_role("button",name="Refresh credits",exact=True).click()
+                page.get_by_text("Critical email credits",exact=True).wait_for()
+                assert submit.is_enabled()
+                credit.update(remaining=30,used=270,credit_level="low")
+                page.get_by_role("button",name="Refresh credits",exact=True).click()
+                page.get_by_text("Low email credits",exact=True).wait_for()
+                assert submit.is_enabled()
+                credit.update(remaining=296,used=4,credit_level="available")
+                page.get_by_role("button",name="Refresh credits",exact=True).click()
+                page.locator(".release-credit").wait_for(state="hidden")
+                page.locator("input[name=verified]").uncheck()
                 assert submit.is_disabled()
                 page.locator("input[name=verified]").check()
                 assert submit.is_enabled()
@@ -249,5 +274,30 @@ with sync_playwright() as p:
             assert not page.locator("#hr-scheduler-state").is_visible()
         assert not errors, errors
         page.close()
+    page = browser.new_page(viewport={"width": 375, "height": 667})
+    alerts = [{"id":"credit:1","kind":"credit_low","remaining":30,"created_at":"2026-12-02 09:00:00","unread":True},
+              {"id":"credit:2","kind":"credit_exhausted","remaining":0,"created_at":"2026-12-02 09:01:00","unread":True},
+              {"id":"credit:3","kind":"credit_restored","remaining":300,"created_at":"2026-12-02 09:02:00","unread":True}]
+    def credit_notifications(route):
+        if route.request.method == "POST" and "op=read_all" in (route.request.post_data or ""):
+            for item in alerts:
+                item["unread"] = False
+            route.fulfill(json={"status":"ok"})
+        else:
+            unread = [item for item in alerts if item["unread"]]
+            route.fulfill(json={"status":"ok","scheduler":"active","total":len(alerts),"unread":len(unread),"items":alerts,"unread_items":unread})
+    page.route("**/index.php?page=hr_notifications", credit_notifications)
+    page.route("**/index.php?page=email_usage*", lambda r: r.fulfill(json={"status":"daily","limit":300,"used":0,"remaining":300,"credit_level":"available","checked_at":1796083200}))
+    page.goto(f"{base}/dashboard.html", wait_until="networkidle")
+    page.get_by_role("button",name="Notifications (3 unread)",exact=True).click()
+    for title in ["Low email credits","Daily email limit reached","Email credits restored"]:
+        assert page.get_by_text(title,exact=True).is_visible()
+    assert page.locator(".credit-alert").count() == 3
+    page.screenshot(path=str(screens / "credit-alerts-375.png"))
+    page.locator("#hr-read-all").click()
+    page.get_by_role("button",name="Notifications",exact=True).wait_for()
+    page.locator("#hr-filter-unread").click()
+    assert page.locator(".credit-alert").count() == 0
+    page.close()
     browser.close()
-print("Desktop/mobile layout, native selection, navigation, confirmation and compact notification controls passed.")
+print("Desktop/mobile layout, native selection, navigation, confirmation and email-credit controls passed.")

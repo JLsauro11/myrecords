@@ -6,6 +6,9 @@ function link_to(string $page,string $label,array $params=[],string $class=''): 
 function begin_form(string $action,string $class='',bool $upload=false): void {echo '<form method="post" class="'.h($class).'"'.($upload?' enctype="multipart/form-data"':'').'><input type="hidden" name="csrf" value="'.h(csrf()).'"><input type="hidden" name="action" value="'.h($action).'">';}
 function hidden(string $name,mixed $val): void {echo '<input type="hidden" name="'.h($name).'" value="'.h($val).'">';}
 function end_form(string $label,string $class='primary'): void {echo '<button class="'.h($class).'" type="submit">'.h($label).'</button></form>';}
+function release_credit_notice(): void {
+ echo '<div class="release-credit" data-credit-blocked="yes"><div class="release-credit-status" role="status" aria-live="polite"><strong>Checking email credits...</strong><span></span></div><button class="secondary credit-refresh" type="button">Refresh credits</button></div>';
+}
 function input_field(string $name,string $label,mixed $value='',string $type='text',bool $required=false,string $extra=''): void {echo '<label class="field"><span>'.h($label).($required?' *':'').'</span><input type="'.h($type).'" name="'.h($name).'" value="'.h($value).'"'.($required?' required':'').' '.$extra.'></label>';}
 function select_field(string $name,string $label,array $options,mixed $selected='',bool $required=false): void {echo '<label class="field"><span>'.h($label).($required?' *':'').'</span><select name="'.h($name).'"'.($required?' required':'').'>';foreach($options as $v=>$t)echo '<option value="'.h($v).'"'.((string)$v===(string)$selected?' selected':'').'>'.h($t).'</option>';echo '</select></label>';}
 function searchable_select(string $name,string $label,array $options,mixed $selected='',bool $required=false): void {
@@ -26,7 +29,7 @@ function text_area(string $name,string $label,bool $required=false): void {echo 
 function badge_state(string $s): string {return '<span class="pill state-'.h($s).'">'.h(state_text($s)).'</span>';}
 function start_page(string $title,?array $u=null,string $active=''): void {
  $staff=$u&&$u['type']==='staff';
- echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#ffffff"><title>'.h($title).' | RS8 MyRecords</title><link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2.3.4"><link rel="stylesheet" href="/assets/style.css?v=2.3.4">'.(!$staff?'<link rel="stylesheet" href="/assets/portal.css?v=2.3.4">':'<link rel="stylesheet" href="/assets/staff-mobile.css?v=2.3.4">').'<script defer src="/assets/app.js?v=2.3.4"></script>'.($staff?'<script defer src="/assets/hr-notifications.js?v=2.3.4"></script>':'').'</head><body class="'.($staff?'staff-app':'employee-app').'"><a class="skip-link" href="#main-content">Skip to content</a>';
+ echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#ffffff"><title>'.h($title).' | RS8 MyRecords</title><link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2.3.5"><link rel="stylesheet" href="/assets/style.css?v=2.3.5">'.(!$staff?'<link rel="stylesheet" href="/assets/portal.css?v=2.3.5">':'<link rel="stylesheet" href="/assets/staff-mobile.css?v=2.3.5">').'<script defer src="/assets/app.js?v=2.3.5"></script>'.($staff?'<script defer src="/assets/hr-notifications.js?v=2.3.5"></script>':'').'</head><body class="'.($staff?'staff-app':'employee-app').'"><a class="skip-link" href="#main-content">Skip to content</a>';
  if($staff){
   $menu=['Workspace'=>['dashboard'=>'Overview','requests'=>'Records requests'],'People & records'=>[],'Administration'=>[]];
   if(in_array($u['role'],['admin','processor'],true))$menu['People & records']['quarterly']='Quarterly records';
@@ -42,7 +45,7 @@ function start_page(string $title,?array $u=null,string $active=''): void {
  }
  if(isset($_SESSION['flash'])){$f=$_SESSION['flash'];unset($_SESSION['flash']);echo '<div role="status" class="notice flash '.h($f['type']).'">'.ui_icon($f['type']==='error'?'alert':'check').'<span>'.h($f['message']).'</span></div>';}
 }
-function finish_page(?array $u=null): void {echo '<footer><span>RS8 MyRecords &middot; HR confidential</span><span>v2.3.4</span></footer></main>'.($u&&$u['type']==='staff'?'</div></div>':'').'</body></html>';}
+function finish_page(?array $u=null): void {echo '<footer><span>RS8 MyRecords &middot; HR confidential</span><span>v2.3.5</span></footer></main>'.($u&&$u['type']==='staff'?'</div></div>':'').'</body></html>';}
 function heading(string $title,string $subtitle=''): void {echo '<div class="heading"><h1>'.h($title).'</h1>'.($subtitle!==''?'<p>'.h($subtitle).'</p>':'').'</div>';}
 function empty_state(string $text): void {ui_empty($text);}
 
@@ -188,7 +191,7 @@ function view_request(array $u,int $id): void {
    begin_form('verify_send','stack');hidden('id',$id);hidden('access_version',$r['access_version']);
    if($report){hidden('report_preview',monday_report_preview_key($r,$r,$report));echo '<p class="muted">Values are read-only and checked again against Monday before sending. Blank source cells are shown as zero.</p>';}
    else{echo '<div class="two-col">';value_fields($keys,$vals?:($source?decoded($source['record_values']):[]),true);echo '</div>';}
-   echo '<div class="release-confirm">';check_field('verified','I confirm the employee identity, registered email and accuracy of the requested records.',false,'yes',true);echo '<button class="primary" type="submit">Verify &amp; Send Email</button></div></form>';
+   echo '<div class="release-confirm">';check_field('verified','I confirm the employee identity, registered email and accuracy of the requested records.',false,'yes',true);echo '<button class="primary" type="submit" disabled>Verify &amp; Send Email</button>';release_credit_notice();echo '</div></form>';
   }catch(DomainException $err){
    echo '<div class="notice error">'.h($err->getMessage()).'</div>';
    if($err instanceof MondayReportValueException){
@@ -202,14 +205,14 @@ function view_request(array $u,int $id): void {
   echo '<div class="table-wrap"><table><thead><tr><th>Requested record</th><th>Verified value</th></tr></thead><tbody>';foreach($keys as $k)echo '<tr><td>'.h(labels()[$k]).'</td><td><strong>'.h(format_value($k,$vals[$k]??'')).'</strong></td></tr>';echo '</tbody></table></div>';
   if($canRelease&&$r['status']==='email_failed'){
    echo '<div class="notice error">Email acceptance could not be confirmed. Check Brevo logs before retrying. Recipient: <strong>'.h($r['email']??'Not registered').'</strong>.</div>';
-   begin_form('retry_email','stack');hidden('id',$id);hidden('access_version',$r['access_version']);check_field('verified','I checked the email logs and confirmed the employee identity, email and verified values.',false,'yes',true);end_form('Retry Email');
+   begin_form('retry_email','stack');hidden('id',$id);hidden('access_version',$r['access_version']);check_field('verified','I checked the email logs and confirmed the employee identity, email and verified values.',false,'yes',true);echo '<button class="primary" type="submit" disabled>Retry Email</button>';release_credit_notice();echo '</form>';
   }
   if($r['status']==='completed'){
    echo '<p class="muted">Mail server acceptance: '.h($r['sent_at']).'. Final mailbox delivery is not guaranteed.</p>';
    if($canRelease&&!one("SELECT id FROM audit_log WHERE request_id=? AND event='records_email_accepted' LIMIT 1",[$id])){
     if($r['verified_email']===$r['email']&&(int)$r['verified_version']===(int)$r['access_version']){
      echo '<div class="notice">Previous-version release: send a copy of the original verified records directly by email, since older portal links are disabled. Recipient: <strong>'.h($r['email']).'</strong>. Check prior email logs before sending.</div>';
-     begin_form('legacy_copy','stack');hidden('id',$id);hidden('access_version',$r['access_version']);check_field('verified','I confirmed the employee identity, email and the original verified values.',false,'yes',true);end_form('Send Records Email Copy','secondary');
+     begin_form('legacy_copy','stack');hidden('id',$id);hidden('access_version',$r['access_version']);check_field('verified','I confirmed the employee identity, email and the original verified values.',false,'yes',true);echo '<button class="secondary" type="submit" disabled>Send Records Email Copy</button>';release_credit_notice();echo '</form>';
     }else echo '<p class="muted">The account changed after the original release. The employee must submit a new request for an email copy.</p>';
    }
   }

@@ -13,8 +13,16 @@ document.addEventListener('DOMContentLoaded',()=>{
   return data;
  }
  function close(){panel.hidden=true;bell.setAttribute('aria-expanded','false');}
- function showToast(n){clearTimeout(toastTimer);toast.textContent=n===1?'New records request received.':'New records requests received.';toast.hidden=false;toastTimer=setTimeout(()=>toast.hidden=true,5500);}
+ function showToast(text){clearTimeout(toastTimer);toast.textContent=text;toast.hidden=false;toastTimer=setTimeout(()=>toast.hidden=true,5500);}
  function emptyState(title,detail){el('hr-message-title').textContent=title;el('hr-message-detail').textContent=detail;message.hidden=false;}
+ function creditInfo(item){
+  const n=item.remaining;
+  if(!Number.isSafeInteger(n)||n<0)return null;
+  if(item.kind==='credit_low')return {level:'low',symbol:'⚠',title:'Low email credits',detail:'Only '+n+' email credits remaining today.'};
+  if(item.kind==='credit_exhausted')return {level:'exhausted',symbol:'!',title:'Daily email limit reached',detail:'Email sending is paused until credits become available. Requests are retained.'};
+  if(item.kind==='credit_restored')return {level:'restored',symbol:'✓',title:'Email credits restored',detail:'Email sending is available again. '+n+' credits remaining.'};
+  return null;
+ }
  function draw(){
   allFilter.setAttribute('aria-pressed',String(filter==='all'));unreadFilter.setAttribute('aria-pressed',String(filter==='unread'));
   if(!feed)return;
@@ -25,6 +33,20 @@ document.addEventListener('DOMContentLoaded',()=>{
    const focused=document.activeElement?.closest?.('.hr-notification-item')?.getAttribute('href');
    list.replaceChildren();renderedKey=key;
    for(const item of items){
+    const creditId=/^credit:([1-9][0-9]{0,15})$/.exec(String(item.id));
+    if(creditId){
+     const info=creditInfo(item);if(!info)continue;
+     const a=document.createElement('a');a.className='hr-notification-item credit-alert'+(item.unread?' is-unread':'');a.dataset.level=info.level;a.href='/index.php?page=dashboard#email-usage';a.dataset.eventId=String(item.id);
+     const symbol=document.createElement('span');symbol.className='hr-item-symbol';symbol.setAttribute('aria-hidden','true');symbol.textContent=info.symbol;
+     const body=document.createElement('span');body.className='hr-notification-copy';
+     const title=document.createElement('strong');title.textContent=info.title;
+     const detail=document.createElement('span');detail.textContent=info.detail;
+     const date=document.createElement('small');date.textContent=item.created_at+' PHT';body.append(title,detail,date);
+     const dot=document.createElement('span');dot.className='hr-notification-dot';dot.setAttribute('aria-hidden','true');a.append(symbol,body,dot);
+     if(item.unread)a.setAttribute('aria-label','Unread: '+info.title);
+     a.addEventListener('click',async e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();try{await api('credit_read',{id:creditId[1]});}catch{}location.href=a.href;});
+     list.append(a);continue;
+    }
     if(!/^[1-9][0-9]{0,15}$/.test(String(item.id)))continue;
     const a=document.createElement('a');a.className='hr-notification-item'+(item.unread?' is-unread':'');a.href='/index.php?page=request&id='+encodeURIComponent(item.id);
     const symbol=document.createElement('span');symbol.className='hr-item-symbol';symbol.setAttribute('aria-hidden','true');symbol.textContent='↗';
@@ -42,7 +64,7 @@ document.addEventListener('DOMContentLoaded',()=>{
    }
   }
   message.hidden=items.length>0;
-  if(!items.length)emptyState(filter==='unread'?'You’re all caught up':'No notifications yet',filter==='unread'?'There are no unread notifications.':'New records requests will appear here.');
+  if(!items.length)emptyState(filter==='unread'?'You’re all caught up':'No notifications yet',filter==='unread'?'There are no unread notifications.':'New records requests and email credit alerts will appear here.');
   feedNote.hidden=n<=items.length;feedNote.textContent='Showing latest '+items.length+' of '+n+' '+(filter==='unread'?'unread notifications':'notifications')+'.';
  }
  function render(data){
@@ -55,7 +77,12 @@ document.addEventListener('DOMContentLoaded',()=>{
   el('hr-count-all').textContent=String(feed.total);el('hr-count-unread').textContent=String(n);
   readAll.disabled=n===0;
   const ids=new Set(items.map(x=>String(x.id)));
-  if(baseline&&items.some(x=>x.unread&&!baseline.has(String(x.id))))showToast(items.filter(x=>x.unread&&!baseline.has(String(x.id))).length);
+  if(baseline){
+   const added=items.filter(x=>x.unread&&!baseline.has(String(x.id)));
+   const credit=added.map(creditInfo).find(Boolean);
+   if(credit)showToast(credit.title);
+   else if(added.length)showToast(added.length===1?'New records request received.':'New records requests received.');
+  }
   baseline=ids;draw();
  }
  function pushUI(){
