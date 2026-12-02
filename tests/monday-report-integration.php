@@ -35,6 +35,11 @@ $prepared=['config_key'=>$report['source_key'],'report'=>$report,'preview_key'=>
 $_POST=['values'=>['performance'=>'99']];
 $values=transactional(fn()=>monday_report_release_values($prepared,$request,$employee));
 verify($values===['performance'=>75],'Mapped release ignores submitted manual values');
+$zeroReport=$report;$zeroReport['values']=['performance'=>0];$zeroReport['blank_defaults']=['performance'];
+$zeroPrepared=['config_key'=>$zeroReport['source_key'],'report'=>$zeroReport,'preview_key'=>monday_report_preview_key($request,$employee,$zeroReport)];
+verify(transactional(fn()=>monday_report_release_values($zeroPrepared,$request,$employee))===['performance'=>0],'Reviewed blank defaults persist as zero even if posted manual value differs');
+$zeroPrepared['report']['blank_defaults']=[];
+must_fail(fn()=>transactional(fn()=>monday_report_release_values($zeroPrepared,$request,$employee)));
 must_fail(fn()=>transactional(fn()=>monday_report_release_values(['config_key'=>'manual','report'=>null],$request,$employee)));
 $changed=$employee;$changed['access_version']=2;
 must_fail(fn()=>transactional(fn()=>monday_report_release_values($prepared,$request,$changed)));

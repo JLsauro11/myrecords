@@ -166,11 +166,28 @@ check(monday_report_cell_number('absences',['text'=>'.56','number'=>null],$numer
 check(monday_report_cell_number('absences',['display_value'=>'.56 times'],['id'=>'formula_absences','title'=>'Absences','type'=>'formula'])===0.56,'Leading decimal formula display');
 check(monday_report_values(['column_values'=>[['id'=>'absences_number','type'=>'numbers','text'=>null,'number'=>0.56]]],['absences'],['absences'=>$numericColumn])===['absences'=>0.56],'NumbersValue scalar resolution through mapped item');
 expect_failure(fn()=>monday_report_values(['column_values'=>[['id'=>'absences_number','type'=>'formula','display_value'=>'0.56 times']]],['absences'],['absences'=>$numericColumn]));
-expect_failure(fn()=>monday_report_cell_number('absences',['text'=>'','number'=>null],$numericColumn));
+check(monday_report_cell_number('absences',['text'=>'','number'=>null],$numericColumn,false,$defaulted)===0&&$defaulted,'Explicit empty numeric cell defaults to zero');
+check(monday_report_cell_number('absences',['text'=>null,'number'=>null],$numericColumn,false,$defaulted)===0&&$defaulted,'Explicit null numeric cell defaults to zero');
+check(monday_report_cell_number('absences',['text'=>'','number'=>0],$numericColumn,false,$defaulted)===0&&!$defaulted,'Real numeric zero is not a blank default');
+check(monday_report_cell_number('absences',['text'=>'','number'=>0.56],$numericColumn,false,$defaulted)===0.56&&!$defaulted,'Nonzero typed value preserved');
+expect_failure(fn()=>monday_report_cell_number('absences',['text'=>''],$numericColumn));
+expect_failure(fn()=>monday_report_cell_number('absences',['number'=>null],$numericColumn));
+expect_failure(fn()=>monday_report_cell_number('absences',['text'=>'','number'=>'invalid'],$numericColumn));
+expect_failure(fn()=>monday_report_cell_number('absences',['text'=>'N/A','number'=>null],$numericColumn));
+foreach(labels() as $key=>$label){
+ $textCol=['id'=>'fixture','title'=>$label,'type'=>'text'];
+ foreach(['',null," \u{00A0} "] as $blank)check(monday_report_cell_number($key,['text'=>$blank],$textCol,false,$defaulted)===0&&$defaulted,'Explicit blank defaults for '.$key);
+ expect_failure(fn()=>monday_report_cell_number($key,[],$textCol));
+}
 expect_failure(fn()=>monday_report_cell_number('absences',['text'=>'0.56 mins','number'=>0.56],$numericColumn));
 $formulaColumn=['id'=>'absences_formula','title'=>'Absences (Frequency)','type'=>'formula'];
-try{monday_report_cell_number('absences',['text'=>'0.56 times','display_value'=>''],$formulaColumn);throw new RuntimeException('Blank formula must fail');}
+try{monday_report_cell_number('absences',['text'=>'','display_value'=>''],$formulaColumn);throw new RuntimeException('Blank formula must be retried');}
 catch(MondayReportValueException $e){check($e->retryable&&$e->detail['api_field']==='display_value'&&$e->detail['received']==='(empty)','Blank formula diagnostics');}
+check(monday_report_cell_number('absences',['text'=>'','display_value'=>null],$formulaColumn,true,$defaulted)===0&&$defaulted,'Confirmed blank formula defaults to zero');
+expect_failure(fn()=>monday_report_cell_number('absences',['text'=>'0.56 times','display_value'=>''],$formulaColumn,true));
+expect_failure(fn()=>monday_report_cell_number('absences',['text'=>''],$formulaColumn,true));
+expect_failure(fn()=>monday_report_cell_number('absences',['display_value'=>''],$formulaColumn,true));
+expect_failure(fn()=>monday_report_cell_number('absences',['text'=>'','display_value'=>'#DIV/0!'],$formulaColumn,true));
 check(monday_report_number('tardiness','308 mins')===308,'Minutes parsed');
 check(monday_report_number('minor','0 minor NOD')===0,'Explicit zero preserved');
 check(monday_report_number('serious','2 serious NODs')===2,'Serious NOD parsed');
@@ -212,9 +229,24 @@ $retryApi=function(string $q)use($api,&$retryReads){$r=$api($q);if(isset($r['ite
 $retryReport=monday_report_read($cfg,$fixtureEmployee,['absences'],$retryApi,$fixtureLink);
 check($retryReads===2&&$retryReport['values']['absences']===4.44,'Empty formula retry once, same verified identity');
 $emptyReads=0;$emptyApi=function(string $q)use($api,&$emptyReads){$r=$api($q);if(isset($r['items'])){$emptyReads++;$r['items'][0]['column_values'][0]['display_value']='';}return $r;};
-expect_failure(fn()=>monday_report_read($cfg,$fixtureEmployee,['absences'],$emptyApi,$fixtureLink));
-check($emptyReads===2,'Persistent blank stays blocked after one retry');
+$blankReport=monday_report_read($cfg,$fixtureEmployee,['absences'],$emptyApi,$fixtureLink);
+check($emptyReads===2&&$blankReport['values']===['absences'=>0]&&$blankReport['blank_defaults']===['absences'],'Persistent explicit formula blank defaults after retry');
+$allEmptyReads=0;
+$allEmptyApi=function(string $q)use($api,&$allEmptyReads){
+ $r=$api($q);if(isset($r['items'])){$allEmptyReads++;foreach($r['items'][0]['column_values'] as &$cell)$cell['display_value']=null;unset($cell);}return $r;
+};
+$allBlank=monday_report_read($cfg,$fixtureEmployee,array_keys(labels()),$allEmptyApi,$fixtureLink);
+check($allEmptyReads===4&&$allBlank['values']===array_fill_keys(array_keys(labels()),0)&&$allBlank['blank_defaults']===array_keys(labels()),'All six blank fields default with bounded retries');
+$brokenApi=function(string $q)use($api){$r=$api($q);if(isset($r['items']))unset($r['items'][0]['column_values'][0]['display_value']);return $r;};
+expect_failure(fn()=>monday_report_read($cfg,$fixtureEmployee,['absences'],$brokenApi,$fixtureLink));
+$missingColumnApi=function(string $q)use($api){$r=$api($q);if(isset($r['items']))$r['items'][0]['column_values']=[];return $r;};
+expect_failure(fn()=>monday_report_read($cfg,$fixtureEmployee,['absences'],$missingColumnApi,$fixtureLink));
+$retryErrorReads=0;
+$retryErrorApi=function(string $q)use($api,&$retryErrorReads){$r=$api($q);if(isset($r['items'])){if($retryErrorReads++>0)fail('Monday unavailable');$r['items'][0]['column_values'][0]['display_value']='';}return $r;};
+expect_failure(fn()=>monday_report_read($cfg,$fixtureEmployee,['absences'],$retryErrorApi,$fixtureLink));
 $req=['id'=>1,'employee_id'=>9,'report_year'=>2026,'quarter'=>3,'requested'=>json(['absences'])];$emp=['full_name'=>'Jane Doe','email'=>'fixture@gmail.com','access_version'=>1];
+$explicitZeroReport=$blankReport;$explicitZeroReport['blank_defaults']=[];
+check(monday_report_preview_key($req,$emp,$blankReport)!==monday_report_preview_key($req,$emp,$explicitZeroReport),'Blank-default provenance included in approval preview');
 $hash=monday_report_preview_key($req,$emp,$report);$changedReport=$report;$changedReport['values']['absences']=5;
 check($hash!==monday_report_preview_key($req,$emp,$changedReport),'Changed Monday value invalidates preview');
 $emp['access_version']=2;check($hash!==monday_report_preview_key($req,$emp,$report),'Changed access invalidates preview');

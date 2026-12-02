@@ -88,7 +88,7 @@ function send_verified_request(): never {
    validated_snapshot($r);
    // Verification and approval are one authorized action; no new approval queue.
    query("UPDATE requests SET snapshot=?,verified_email=?,verified_version=?,processed_by=?,approved_by=?,remarks=NULL WHERE id=?",[$r['snapshot'],$e['email'],$e['access_version'],$u['id'],$u['id'],$id]);
-   audit('records_verified',(int)$e['id'],$id,['fields'=>array_keys($values),'source'=>$prepared['report']?'monday':'manual','source_item'=>$prepared['report']['item_id']??null,'source_mapping'=>$prepared['config_key']]);
+   audit('records_verified',(int)$e['id'],$id,['fields'=>array_keys($values),'source'=>$prepared['report']?'monday':'manual','source_item'=>$prepared['report']['item_id']??null,'source_mapping'=>$prepared['config_key'],'blank_defaults'=>$prepared['report']['blank_defaults']??[]]);
    audit('release_approved',(int)$e['id'],$id,['mode'=>'single_step']);
   }
   try{send_release_email($e['email'],$r);}catch(Throwable $err){
