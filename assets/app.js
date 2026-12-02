@@ -33,7 +33,7 @@ document.addEventListener('DOMContentLoaded',()=>{
    toggle.setAttribute('aria-expanded',String(open));if(backdrop)backdrop.hidden=!open;
    if(workspace)workspace.inert=open;
    side.inert=mq.matches&&!open;
-   if(open){side.setAttribute('role','dialog');side.setAttribute('aria-modal','true');closeBtn?.focus();}
+   if(open){side.setAttribute('role','dialog');side.setAttribute('aria-modal','true');closeBtn?.focus({preventScroll:true});}
    else{side.removeAttribute('role');side.removeAttribute('aria-modal');if(restore&&mq.matches)toggle.focus();}
   }
   document.body.classList.add('mobile-nav-ready');setDrawer(false,false);

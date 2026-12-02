@@ -142,6 +142,15 @@ check(employee_edit_revision($edit)!==employee_edit_revision($newEdit),'Backgrou
 
 check(monday_report_number('performance','93.2%')===93.2,'Percentage points preserved');
 check(monday_report_number('absences','4.44 times')===4.44,'Fractional frequency preserved');
+check(monday_report_number('absences','.56')===0.56,'Monday leading decimal without zero');
+check(monday_report_number('absences','.56 times')===0.56,'Leading decimal with correct unit');
+check(monday_report_number('absences',',56 times')===0.56,'Leading comma decimal');
+check(monday_report_number('absences',' .44 ')===0.44,'Whitespace around leading decimal');
+check(monday_report_number('absences','.0')===0,'Explicit fractional zero');
+check(monday_report_number('performance','.5%')===0.5,'Leading decimal percentage points');
+foreach(['.',',','. times','-.56','..56','.5.6','.56 mins',',123','.00001','1,000','.56 and 1'] as $bad)expect_failure(fn()=>monday_report_number('absences',$bad));
+expect_failure(fn()=>monday_report_number('tardiness','.56 mins'));
+expect_failure(fn()=>monday_report_number('minor','.5 NOD'));
 check(monday_report_number('absences',"0.56\u{00A0}times")===0.56,'Non-breaking space frequency');
 check(monday_report_number('absences',"0.56\u{202F}times")===0.56,'Narrow space frequency');
 check(monday_report_number('absences','0,56 times')===0.56,'Unambiguous comma decimal');
@@ -152,6 +161,9 @@ $numericColumn=['id'=>'absences_number','title'=>'Absences (Frequency)','type'=>
 check(monday_report_cell_number('absences',['text'=>null,'number'=>0.56],$numericColumn)===0.56,'Typed numeric fallback');
 check(monday_report_cell_number('absences',['text'=>'','number'=>0],$numericColumn)===0,'Typed explicit zero');
 check(monday_report_cell_number('absences',['text'=>'0.56 times','number'=>0.56],$numericColumn)===0.56,'Formatted number preserved');
+check(monday_report_values(['column_values'=>[['id'=>'absences_number','type'=>'numbers','text'=>'.56','number'=>0.56]]],['absences'],['absences'=>$numericColumn])===['absences'=>0.56],'Regression: exact Monday numbers response .56');
+check(monday_report_cell_number('absences',['text'=>'.56','number'=>null],$numericColumn)===0.56,'Leading decimal text with no typed fallback');
+check(monday_report_cell_number('absences',['display_value'=>'.56 times'],['id'=>'formula_absences','title'=>'Absences','type'=>'formula'])===0.56,'Leading decimal formula display');
 check(monday_report_values(['column_values'=>[['id'=>'absences_number','type'=>'numbers','text'=>null,'number'=>0.56]]],['absences'],['absences'=>$numericColumn])===['absences'=>0.56],'NumbersValue scalar resolution through mapped item');
 expect_failure(fn()=>monday_report_values(['column_values'=>[['id'=>'absences_number','type'=>'formula','display_value'=>'0.56 times']]],['absences'],['absences'=>$numericColumn]));
 expect_failure(fn()=>monday_report_cell_number('absences',['text'=>'','number'=>null],$numericColumn));

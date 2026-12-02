@@ -163,12 +163,15 @@ with sync_playwright() as p:
                 assert page.locator("link[href*='portal.css']").count() == 0
             if name == "dashboard" and width <= 390:
                 page.locator(".nav-toggle").click()
-                assert page.locator("#hr-nav").is_visible()
+                page.locator("#hr-nav").wait_for(state="visible")
+                assert page.locator("body").evaluate("(e) => e.classList.contains('mobile-drawer-open')")
+                assert page.locator(".mobile-nav-close").evaluate("(e) => e === document.activeElement")
                 assert page.locator(".app-workspace").evaluate("(e) => e.inert")
                 page.locator(".mobile-nav-close").click()
                 page.locator("#hr-nav").wait_for(state="hidden")
                 assert not page.locator(".app-workspace").evaluate("(e) => e.inert")
                 page.locator(".nav-toggle").click()
+                page.locator("#hr-nav").wait_for(state="visible")
                 page.keyboard.press("Escape")
                 page.locator("#hr-nav").wait_for(state="hidden")
                 assert page.locator(".nav-toggle").evaluate("(e) => e === document.activeElement")

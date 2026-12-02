@@ -24,7 +24,7 @@ $board=['id'=>$cfg['board_id'],'name'=>$cfg['board_title'],'groups'=>[['id'=>$cf
 $api=fn(string $q)=>['boards'=>[$board]];
 function render(string $name,array $params,callable $fn): void {
  global $out;$_GET=$params;ob_start();$fn();$html=ob_get_clean();
- if(!str_contains($html,'v2.3.0')||!str_contains($html,'id="main-content"'))throw new RuntimeException('Failed to render '.$name);
+ if(!str_contains($html,'v2.3.1')||!str_contains($html,'id="main-content"'))throw new RuntimeException('Failed to render '.$name);
  file_put_contents($out.'/'.$name.'.html',$html);
 }
 render('dashboard',[],fn()=>view_dashboard($staff));

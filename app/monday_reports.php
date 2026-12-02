@@ -84,6 +84,9 @@ function monday_report_number(string $key,mixed $raw): int|float {
  }else{
   $text=monday_report_text($raw);
   if($text===null||$text==='')fail($label.' is empty or unavailable from Monday.');
+  // Numbers columns may return .56 instead of 0.56. Normalize only the
+  // leading decimal separator; the strict unit/precision checks still apply.
+  if($text[0]==='.'||$text[0]===',')$text='0'.$text;
   // Accept an unambiguous comma decimal (one or two digits); never guess
   // whether a three-digit comma group denotes thousands.
   $suffix=monday_report_suffix($key);
