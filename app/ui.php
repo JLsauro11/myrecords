@@ -10,6 +10,7 @@ function ui_icon(string $name): string {
  'staff'=>'<path d="M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6Z"/><path d="m9 12 2 2 4-4"/>',
  'audit'=>'<path d="M6 3h12v18H6zM9 8h6M9 12h6M9 16h4"/>',
  'settings'=>'<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/>',
+ 'close'=>'<path d="m6 6 12 12M18 6 6 18"/>',
  'menu'=>'<path d="M4 6h16M4 12h16M4 18h16"/>',
  'arrow'=>'<path d="M5 12h14m-6-6 6 6-6 6"/>',
  'chevron'=>'<path d="m9 18 6-6-6-6"/>',

@@ -59,22 +59,67 @@ function monday_report_validate_mapping(array $cfg,array $meta): array {
  }
  return monday_report_mapping($meta,$cfg['group_id'],$selected);
 }
-// Parse displayed values, not formulas or assumed fractions. Blank is never zero.
-function monday_report_number(string $key,mixed $raw): int|float {
- if(!array_key_exists($key,labels())||!is_string($raw))fail('A requested incentive value is missing.');
- $suffix=match($key){
+// Normalize known scalar formats only. Do not extract arbitrary numbers from text.
+// A real blank, formula error, ambiguous number, wrong unit or invalid range remains blocked.
+function monday_report_text(mixed $raw): ?string {
+ if(!is_string($raw)||strlen($raw)>512||preg_match('//u',$raw)!==1)return null;
+ // Monday's rendered units can include non-breaking/narrow spaces.
+ $raw=preg_replace('/[\p{Z}\x{200B}\x{FEFF}\t\r\n]+/u',' ',$raw);
+ return trim($raw??'');
+}
+function monday_report_suffix(string $key): string {
+ return match($key){
   'performance','incentives'=>'%',
   'absences'=>'times?',
   'tardiness'=>'(?:mins?|minutes?)',
   'minor'=>'(?:(?:minor\s+)?NODs?)',
   'serious'=>'(?:(?:serious\s+)?NODs?)',
  };
- $raw=trim($raw);
- if(!preg_match('~^(\d{1,9}(?:\.\d{1,4})?)(?:\s*'.$suffix.')?$~iD',$raw,$m))fail(labels()[$key].' is blank, unsupported or not a valid numeric value in Monday.');
- $v=(float)$m[1];
- if(in_array($key,['performance','incentives'],true)&&$v>100)fail(labels()[$key].' is outside the supported 0–100% range.');
- if(in_array($key,['tardiness','minor','serious'],true)&&floor($v)!==$v)fail(labels()[$key].' must be a whole number.');
- return floor($v)===$v?(int)$v:$v;
+}
+function monday_report_number(string $key,mixed $raw): int|float {
+ if(!array_key_exists($key,labels()))fail('Unknown incentive record.');
+ $label=labels()[$key];
+ if(is_int($raw)||is_float($raw)){
+  $v=(float)$raw;
+ }else{
+  $text=monday_report_text($raw);
+  if($text===null||$text==='')fail($label.' is empty or unavailable from Monday.');
+  // Accept an unambiguous comma decimal (one or two digits); never guess
+  // whether a three-digit comma group denotes thousands.
+  $suffix=monday_report_suffix($key);
+  if(!preg_match('~^(\d{1,9}(?:\.\d{1,18}|,\d{1,2})?)(?:\s*'.$suffix.')?$~iD',$text,$m))fail($label.' contains an unsupported numeric format or unit in Monday.');
+  $v=(float)str_replace(',','.',$m[1]);
+ }
+ if(!is_finite($v)||$v<0||$v>999999999)fail($label.' is outside the supported non-negative range.');
+ if(in_array($key,['performance','incentives'],true)&&$v>100)fail($label.' is outside the supported 0–100% range.');
+ if(in_array($key,['tardiness','minor','serious'],true)&&floor($v)!==$v)fail($label.' must be a whole number.');
+ // Existing record precision is four decimal places. Only remove floating
+ // point representation noise; never round a materially different value.
+ $rounded=round($v,4);
+ if(abs($v-$rounded)>max(1e-12,abs($v)*PHP_FLOAT_EPSILON*4))fail($label.' exceeds the supported four decimal places. Check the source display precision.');
+ // A positive tiny source value must not silently turn into zero.
+ if($rounded===0.0&&$v!==0.0)fail($label.' is below the supported record precision.');
+ return floor($rounded)===$rounded?(int)$rounded:$rounded;
+}
+final class MondayReportValueException extends DomainException {
+ public function __construct(string $message,public readonly array $detail,public readonly bool $retryable=false){parent::__construct($message);}
+}
+function monday_report_cell_number(string $key,array $cell,array $col): int|float {
+ $type=$col['type'];$field=$type==='formula'?'display_value':'text';
+ $raw=$cell[$field]??null;$text=monday_report_text($raw);
+ $empty=$raw===null||($text!==null&&$text==='');
+ // Formula results are supplied by display_value only; text/value are not
+ // reliable substitutes. Numeric columns expose a typed number (null if empty).
+ if($type==='numbers'&&$empty&&(is_int($cell['number']??null)||is_float($cell['number']??null))){
+  $raw=$cell['number'];$field='number';$empty=false;
+ }
+ try{
+  if($empty)fail(labels()[$key].' is empty or unavailable in the Monday API response.');
+  return monday_report_number($key,$raw);
+ }catch(DomainException $e){
+  $sample=$empty?'(empty)':(is_int($raw)||is_float($raw)?(string)$raw:($text===null?'(unsupported response type)':(function_exists('mb_substr')?mb_substr($text,0,100,'UTF-8'):preg_replace('/[^\x20-\x7E]/','?',substr($text,0,100)))));
+  throw new MondayReportValueException($e->getMessage(),['record'=>labels()[$key],'column'=>$col['title'],'column_id'=>$col['id'],'type'=>$type,'api_field'=>$field,'received'=>$sample],$type==='formula'&&$empty);
+ }
 }
 function monday_report_choose_item(string $name,array $localNames,array $items): array {
  $key=monday_employee_name_key($name);if($key==='')fail('Employee name is unavailable.');
@@ -113,8 +158,7 @@ function monday_report_values(array $item,array $selected,array $map): array {
  foreach($selected as $k){
   $col=$map[$k];$v=$byId[$col['id']]??null;
   if(!is_array($v)||($v['type']??null)!==$col['type'])fail('Missing or changed source column for '.labels()[$k].'.');
-  $raw=$col['type']==='formula'?($v['display_value']??null):($v['text']??null);
-  $out[$k]=monday_report_number($k,$raw);
+  $out[$k]=monday_report_cell_number($k,$v,$col);
  }
  return $out;
 }
@@ -138,15 +182,23 @@ function monday_report_read(array $cfg,array $employee,array $keys,?callable $ap
  monday_report_assert_link($cfg,$employee,$link);
  $list=monday_report_list_items($cfg,$api);$map=$list['map'];
  $item=monday_report_linked_item($link,$list['items']);
- $values=[];
+ $values=[];$retriedEmptyFormula=false;
  // Formula display_value supports at most five formula columns per API request.
  // Chunk the requested columns regardless of type; at most two item queries for six fields.
  foreach(array_chunk($keys,5) as $chunk){
   $ids=array_map(fn($k)=>$map[$k]['id'],$chunk);
-  $r=$api('query { items(ids: ['.json($item['id']).']) { id name board { id } group { id } parent_item { id } column_values(ids: '.json($ids).') { id type text ... on FormulaValue { display_value } } } }');
-  $v=$r['items'][0]??null;
-  if(!is_array($v)||(string)($v['id']??'')!==$item['id']||($v['name']??null)!==$item['name']||(string)($v['board']['id']??'')!==$board||($v['group']['id']??null)!==$group||!array_key_exists('parent_item',$v)||$v['parent_item']!==null)fail('Matched employee item changed while loading. Refresh and verify again.');
-  $values+=monday_report_values($v,$chunk,$map);
+  $gql='query { items(ids: ['.json($item['id']).']) { id name board { id } group { id } parent_item { id } column_values(ids: '.json($ids).') { id type text ... on FormulaValue { display_value } ... on NumbersValue { number } } } }';
+  while(true){
+   $r=$api($gql);$v=$r['items'][0]??null;
+   if(!is_array($v)||(string)($v['id']??'')!==$item['id']||($v['name']??null)!==$item['name']||(string)($v['board']['id']??'')!==$board||($v['group']['id']??null)!==$group||!array_key_exists('parent_item',$v)||$v['parent_item']!==null)fail('Matched employee item changed while loading. Refresh and verify again.');
+   try{$values+=monday_report_values($v,$chunk,$map);break;}
+   catch(MondayReportValueException $e){
+    // One additional targeted read per request load only for an empty
+    // formula response, not for invalid numbers or mapping conflicts.
+    if(!$e->retryable||$retriedEmptyFormula)throw $e;
+    $retriedEmptyFormula=true;
+   }
+  }
  }
  return ['item_id'=>$item['id'],'item_name'=>$item['name'],'values'=>$values,'source_key'=>monday_report_config_key($cfg),'link_key'=>monday_report_link_key($link)];
 }

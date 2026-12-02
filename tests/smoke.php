@@ -142,6 +142,23 @@ check(employee_edit_revision($edit)!==employee_edit_revision($newEdit),'Backgrou
 
 check(monday_report_number('performance','93.2%')===93.2,'Percentage points preserved');
 check(monday_report_number('absences','4.44 times')===4.44,'Fractional frequency preserved');
+check(monday_report_number('absences',"0.56\u{00A0}times")===0.56,'Non-breaking space frequency');
+check(monday_report_number('absences',"0.56\u{202F}times")===0.56,'Narrow space frequency');
+check(monday_report_number('absences','0,56 times')===0.56,'Unambiguous comma decimal');
+check(monday_report_number('absences','0.5600000000000001 times')===0.56,'Floating representation noise only');
+check(monday_report_number('absences','0.560000 times')===0.56,'Trailing zero precision');
+foreach(['0.55555 times','1,000 times','N/A 0.56 times','0.56 mins','-0.56 times','0.0000000000001 times'] as $bad)expect_failure(fn()=>monday_report_number('absences',$bad));
+$numericColumn=['id'=>'absences_number','title'=>'Absences (Frequency)','type'=>'numbers'];
+check(monday_report_cell_number('absences',['text'=>null,'number'=>0.56],$numericColumn)===0.56,'Typed numeric fallback');
+check(monday_report_cell_number('absences',['text'=>'','number'=>0],$numericColumn)===0,'Typed explicit zero');
+check(monday_report_cell_number('absences',['text'=>'0.56 times','number'=>0.56],$numericColumn)===0.56,'Formatted number preserved');
+check(monday_report_values(['column_values'=>[['id'=>'absences_number','type'=>'numbers','text'=>null,'number'=>0.56]]],['absences'],['absences'=>$numericColumn])===['absences'=>0.56],'NumbersValue scalar resolution through mapped item');
+expect_failure(fn()=>monday_report_values(['column_values'=>[['id'=>'absences_number','type'=>'formula','display_value'=>'0.56 times']]],['absences'],['absences'=>$numericColumn]));
+expect_failure(fn()=>monday_report_cell_number('absences',['text'=>'','number'=>null],$numericColumn));
+expect_failure(fn()=>monday_report_cell_number('absences',['text'=>'0.56 mins','number'=>0.56],$numericColumn));
+$formulaColumn=['id'=>'absences_formula','title'=>'Absences (Frequency)','type'=>'formula'];
+try{monday_report_cell_number('absences',['text'=>'0.56 times','display_value'=>''],$formulaColumn);throw new RuntimeException('Blank formula must fail');}
+catch(MondayReportValueException $e){check($e->retryable&&$e->detail['api_field']==='display_value'&&$e->detail['received']==='(empty)','Blank formula diagnostics');}
 check(monday_report_number('tardiness','308 mins')===308,'Minutes parsed');
 check(monday_report_number('minor','0 minor NOD')===0,'Explicit zero preserved');
 check(monday_report_number('serious','2 serious NODs')===2,'Serious NOD parsed');
@@ -178,6 +195,13 @@ $report=monday_report_read($cfg,$fixtureEmployee,array_keys(labels()),$api,$fixt
 check($apiCalls===3&&$report['values']===['performance'=>100,'absences'=>4.44,'tardiness'=>60,'minor'=>0,'serious'=>1,'incentives'=>75],'On-demand read, formula split, all six verified');
 $apiCalls=0;$report=monday_report_read($cfg,$fixtureEmployee,['absences'],$api,$fixtureLink);
 check($apiCalls===2&&$report['values']===['absences'=>4.44],'Only requested values fetched');
+$retryReads=0;
+$retryApi=function(string $q)use($api,&$retryReads){$r=$api($q);if(isset($r['items'])&&$retryReads++===0)$r['items'][0]['column_values'][0]['display_value']='';return $r;};
+$retryReport=monday_report_read($cfg,$fixtureEmployee,['absences'],$retryApi,$fixtureLink);
+check($retryReads===2&&$retryReport['values']['absences']===4.44,'Empty formula retry once, same verified identity');
+$emptyReads=0;$emptyApi=function(string $q)use($api,&$emptyReads){$r=$api($q);if(isset($r['items'])){$emptyReads++;$r['items'][0]['column_values'][0]['display_value']='';}return $r;};
+expect_failure(fn()=>monday_report_read($cfg,$fixtureEmployee,['absences'],$emptyApi,$fixtureLink));
+check($emptyReads===2,'Persistent blank stays blocked after one retry');
 $req=['id'=>1,'employee_id'=>9,'report_year'=>2026,'quarter'=>3,'requested'=>json(['absences'])];$emp=['full_name'=>'Jane Doe','email'=>'fixture@gmail.com','access_version'=>1];
 $hash=monday_report_preview_key($req,$emp,$report);$changedReport=$report;$changedReport['values']['absences']=5;
 check($hash!==monday_report_preview_key($req,$emp,$changedReport),'Changed Monday value invalidates preview');

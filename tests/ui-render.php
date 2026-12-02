@@ -24,7 +24,7 @@ $board=['id'=>$cfg['board_id'],'name'=>$cfg['board_title'],'groups'=>[['id'=>$cf
 $api=fn(string $q)=>['boards'=>[$board]];
 function render(string $name,array $params,callable $fn): void {
  global $out;$_GET=$params;ob_start();$fn();$html=ob_get_clean();
- if(!str_contains($html,'v2.2.2')||!str_contains($html,'id="main-content"'))throw new RuntimeException('Failed to render '.$name);
+ if(!str_contains($html,'v2.3.0')||!str_contains($html,'id="main-content"'))throw new RuntimeException('Failed to render '.$name);
  file_put_contents($out.'/'.$name.'.html',$html);
 }
 render('dashboard',[],fn()=>view_dashboard($staff));
@@ -34,6 +34,9 @@ render('employees',[],fn()=>view_employees($staff));
 render('sync',['tab'=>'sync'],fn()=>view_employees($staff));
 render('profile',['id'=>$employee['id']],fn()=>view_employee($staff,(int)$employee['id']));
 render('requests',[],fn()=>view_requests($staff));
+query('INSERT INTO requests(employee_id,report_year,quarter,requested,request_hash,submitted_email,consent_version) VALUES(?,2026,2,?,?,?,?)',[$employee['id'],json(['performance','absences']),hash('sha256','mobile-request-fixture'),'report-fixture@gmail.com','1.1']);
+$mobileRequestId=(int)db()->lastInsertId();
+render('request-detail',['id'=>(string)$mobileRequestId],fn()=>view_request($staff,$mobileRequestId));
 render('settings',['year'=>'2026','quarter'=>'3','from'=>'reports'],fn()=>view_settings($staff));
 render('staff',[],fn()=>view_staff($staff));
 render('staff-add',['mode'=>'add'],fn()=>view_staff($staff));

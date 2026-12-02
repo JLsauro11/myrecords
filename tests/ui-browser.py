@@ -27,12 +27,12 @@ assert image.startswith(b"\x89PNG\r\n\x1a\n")
 (root / "email-preview.html").write_text(html.get_content().replace("cid:" + cid, "data:image/png;base64," + base64.b64encode(image).decode("ascii")), encoding="utf-8")
 base = "http://127.0.0.1:8792"
 names = ["dashboard", "sources", "quarterly", "employees", "sync", "profile",
-         "requests", "settings", "staff", "staff-add", "connect", "links",
+         "requests", "request-detail", "settings", "staff", "staff-add", "connect", "links",
          "manual", "unmatched", "resolve", "verified", "login", "notice",
          "employee-no-period", "employee-portal", "submitted"]
 with sync_playwright() as p:
     browser = p.chromium.launch()
-    for width, height in [(1440, 1000), (390, 844)]:
+    for width, height in [(1440, 1000), (390, 844), (375, 667)]:
         page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -80,6 +80,16 @@ with sync_playwright() as p:
                 assert page.locator("#hr-notification-toast").is_visible()
             if name == "employee-portal":
                 assert page.locator("#hr-notifications").count() == 0
+            if name == "request-detail":
+                submit = page.get_by_role("button", name="Verify & Send Email")
+                assert submit.is_disabled()
+                page.locator("input[name=verified]").check()
+                assert submit.is_enabled()
+                if width <= 390:
+                    assert page.locator(".release-confirm").evaluate("(e) => getComputedStyle(e).position === 'sticky'")
+                    submit.scroll_into_view_if_needed()
+                    assert submit.bounding_box()["width"] >= 200
+                    page.screenshot(path=str(screens / f"request-detail-{width}.png"), full_page=True)
             if name == "quarterly":
                 page.locator(".search-select-trigger").first.click()
                 page.locator(".search-select-panel input:visible").fill("REPORT, FIXTURE")
@@ -112,7 +122,7 @@ with sync_playwright() as p:
                 assert page.locator("link[href*='portal.css']").count() == 1
                 assert "mode=employee" in page.get_by_role("link", name="Continue with Google").get_attribute("href")
                 assert "mode=staff" in page.get_by_role("link", name="HR Administration sign-in").get_attribute("href")
-                if width == 390:
+                if width <= 390:
                     assert page.locator(".portal-login-card").bounding_box()["y"] < page.locator(".portal-hero").bounding_box()["y"]
             if name == "notice":
                 assert page.get_by_text("This Google account is not authorized for this portal. Contact HR.").is_visible()
@@ -151,12 +161,31 @@ with sync_playwright() as p:
                 assert page.get_by_role("link", name="Submit another request").is_visible()
             if name == "dashboard":
                 assert page.locator("link[href*='portal.css']").count() == 0
-            if name == "dashboard" and width == 390:
+            if name == "dashboard" and width <= 390:
                 page.locator(".nav-toggle").click()
                 assert page.locator("#hr-nav").is_visible()
+                assert page.locator(".app-workspace").evaluate("(e) => e.inert")
+                page.locator(".mobile-nav-close").click()
+                page.locator("#hr-nav").wait_for(state="hidden")
+                assert not page.locator(".app-workspace").evaluate("(e) => e.inert")
                 page.locator(".nav-toggle").click()
-                assert not page.locator("#hr-nav").is_visible()
-            if name in ["dashboard", "sources", "quarterly", "manual", "unmatched", "resolve", "employee-portal", "login", "notice", "employee-no-period", "submitted"]:
+                page.keyboard.press("Escape")
+                page.locator("#hr-nav").wait_for(state="hidden")
+                assert page.locator(".nav-toggle").evaluate("(e) => e === document.activeElement")
+            if name in ["dashboard", "requests"] and width <= 390:
+                cards = page.locator(".request-card-table tbody tr")
+                assert cards.count() > 0
+                assert cards.first.evaluate("(e) => getComputedStyle(e).display === 'grid'")
+                assert page.locator(".request-card-table").evaluate("(e) => e.scrollWidth <= e.clientWidth + 1")
+                assert cards.first.get_by_role("link", name="Open", exact=True).is_visible()
+            if name == "requests" and width <= 390:
+                page.locator(".request-filter-panel summary").click()
+                assert page.locator(".request-filter-panel").evaluate("(e) => e.open")
+                page.locator("#request-select-all").check()
+                assert page.locator("#delete-selected-requests").is_enabled()
+                page.locator("#request-select-all").uncheck()
+                assert page.locator("#delete-selected-requests").is_disabled()
+            if name in ["dashboard", "requests", "employees", "request-detail", "sources", "quarterly", "manual", "unmatched", "resolve", "employee-portal", "login", "notice", "employee-no-period", "submitted"]:
                 page.screenshot(path=str(screens / f"{name}-{width}.png"), full_page=True)
         page.goto(f"{base}/email-preview.html", wait_until="networkidle")
         assert page.get_by_text("HR VERIFIED", exact=False).is_visible()
