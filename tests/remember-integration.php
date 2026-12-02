@@ -11,8 +11,27 @@ query("INSERT INTO staff(email,role,google_sub) VALUES('remember-test@example.te
 $staff=one("SELECT * FROM staff WHERE email='remember-test@example.test'");
 $id=(int)$staff['id'];
 $login=fn()=>['type'=>'staff','id'=>$id,'email'=>$staff['email'],'sub'=>$staff['google_sub'],'version'=>(int)$staff['access_version'],'issued'=>time(),'last'=>time()];
-$_SESSION['identity']=$login();
-rcheck(remember_issue($staff),'Opt-in issues a token');
+// Exercise the real completion path used by the Google OAuth callback.
+$assertLoginAudit=function(string $type,int $actor,?int $employee,bool $trusted){
+ $event=one("SELECT * FROM audit_log WHERE event='login' AND actor_type=? AND actor_id=? ORDER BY id DESC LIMIT 1",[$type,$actor]);
+ rcheck($event!==null&&$event['request_id']===null,'Successful login audit has no request reference');
+ rcheck(($event['employee_id']===null?null:(int)$event['employee_id'])===$employee,'Login audit links only the correct employee');
+ rcheck(decoded($event['details'])===['trusted_device'=>$trusted],'Login audit stores trusted-device flag in details');
+};
+rcheck(oauth_finish_login('staff',$staff,false)==='dashboard','Ordinary HR callback completion redirects to dashboard');
+rcheck(identity()['type']==='staff'&&!isset($_COOKIE[REMEMBER_COOKIE]),'Ordinary HR login does not issue remember token');
+$assertLoginAudit('staff',$id,null,false);
+query("INSERT INTO employees(full_name,department,email,google_sub) VALUES('OAuth Employee Fixture','Fixture','oauth-employee-fixture@example.test','fixture-employee-google-sub')");
+$employee=one("SELECT * FROM employees WHERE email='oauth-employee-fixture@example.test'");
+$employeeId=(int)$employee['id'];
+rcheck(oauth_finish_login('employee',$employee,true)==='new','Employee callback completion redirects to request form');
+rcheck(identity()['type']==='employee'&&!isset($_COOKIE[REMEMBER_COOKIE]),'Employee cannot receive remembered HR login even with opt-in');
+$assertLoginAudit('employee',$employeeId,$employeeId,false);
+rcheck(oauth_finish_login('staff',$staff,true)==='dashboard','Trusted HR callback completion redirects to dashboard');
+rcheck(identity()['type']==='staff'&&isset($_COOKIE[REMEMBER_COOKIE]),'Trusted HR login issues valid token');
+$assertLoginAudit('staff',$id,null,true);
+query("DELETE FROM audit_log WHERE actor_type='employee' AND actor_id=? AND event='login'",[$employeeId]);
+query('DELETE FROM employees WHERE id=?',[$employeeId]);
 $cookie=$_COOKIE[REMEMBER_COOKIE];$p=remember_parts($cookie);$selector=$p['selector'];
 $stored=one('SELECT * FROM staff_remember_tokens WHERE selector=?',[$selector]);
 rcheck($stored['validator_hash']===hash('sha256',$p['validator'])&&$stored['validator_hash']!==$p['validator'],'Only hashed validator stored');

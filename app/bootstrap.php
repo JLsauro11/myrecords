@@ -151,14 +151,20 @@ function oauth_callback(): never {
  if($r['google_sub']===null){query("UPDATE $table SET google_sub=? WHERE id=?",[$g['sub'],$r['id']]);$r['google_sub']=$g['sub'];}
  return $r;
  });
+ go(oauth_finish_login($type,$row,($o['remember']??false)===true));
+}
+// Only called after Google identity and registered-account checks succeed.
+// Keep the post-verification session and audit path testable without contacting Google.
+function oauth_finish_login(string $type,array $row,bool $remember=false): string {
+ if(!in_array($type,['staff','employee'],true))throw new LogicException('Invalid verified login type');
  remember_revoke_current();
  if(($_SESSION['identity']['type']??null)==='staff'&&($type!=='staff'||(int)($_SESSION['identity']['id']??0)!==(int)$row['id']))hr_push_revoke_current(['id'=>$_SESSION['identity']['id']]);
- session_regenerate_id(true);$_SESSION=[];$_SESSION['identity']=['type'=>$type,'id'=>(int)$row['id'],'email'=>$email,'sub'=>$g['sub'],'version'=>(int)$row['access_version'],'issued'=>time(),'last'=>time()];
- if($type==='staff'&&($o['remember']??false)===true){
+ session_regenerate_id(true);$_SESSION=[];$_SESSION['identity']=['type'=>$type,'id'=>(int)$row['id'],'email'=>$row['email'],'sub'=>$row['google_sub'],'version'=>(int)$row['access_version'],'issued'=>time(),'last'=>time()];
+ if($type==='staff'&&$remember){
   try{if(!remember_issue($row))flash('Trusted-device sign-in is unavailable. Normal session limits apply.','error');}
   catch(DomainException $e){flash($e->getMessage().' Normal session limits apply.','error');}
   catch(Throwable $e){error_log('MyRecords: trusted-device sign-in unavailable');flash('Trusted-device sign-in is unavailable. Normal session limits apply.','error');}
  }
- audit('login',$type==='employee'?(int)$row['id']:null,['trusted_device'=>isset($_SESSION['identity']['remember_selector'])]);
- go($type==='staff'?'dashboard':'new');
+ audit('login',$type==='employee'?(int)$row['id']:null,null,['trusted_device'=>isset($_SESSION['identity']['remember_selector'])]);
+ return $type==='staff'?'dashboard':'new';
 }
