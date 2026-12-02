@@ -235,6 +235,7 @@ function monday_report_preview_key(array $r,array $employee,array $report): stri
 function monday_report_prepare_release(int $id): array {
  $r=one('SELECT * FROM requests WHERE id=?',[$id]);if(!$r)fail('Request not found.');
  assert_state($r,['pending','processing','for_approval']);
+ assert_releasable_fields(decoded($r['requested']));
  $e=one('SELECT * FROM employees WHERE id=?',[$r['employee_id']]);if(!$e)fail('Employee not found.');
  release_identity($e);
  $cfg=monday_report_config((int)$r['report_year'],(int)$r['quarter']);
@@ -244,6 +245,7 @@ function monday_report_prepare_release(int $id): array {
  return ['config_key'=>monday_report_config_key($cfg),'report'=>$report,'preview_key'=>monday_report_preview_key($r,$e,$report)];
 }
 function monday_report_release_values(array $prepared,array $r,array $e): array {
+ assert_releasable_fields(decoded($r['requested']));
  // Lock the period even when no mapping exists, serializing config changes and release.
  if(!one('SELECT 1 FROM periods WHERE report_year=? AND quarter=? FOR UPDATE',[$r['report_year'],$r['quarter']]))fail('Reporting period not found.');
  $cfg=monday_report_config((int)$r['report_year'],(int)$r['quarter'],true);

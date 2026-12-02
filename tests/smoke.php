@@ -16,9 +16,12 @@ function expect_failure(callable $f): void {try{$f();}catch(DomainException $e){
 check(email_value(' TEST@GMAIL.COM ')==='test@gmail.com','Normalize email');
 check(email_value('',true)===null,'Optional email');
 expect_failure(fn()=>email_value("x@example.com\r\nBcc: bad@example.com"));
-check(count(labels())===6,'Six supported records');
-$_POST=['records'=>['incentives','absences','absences']];check(requested_fields()===['absences','incentives'],'Canonical record keys');
-$_POST=['records'=>[['bad']]];expect_failure(fn()=>requested_fields());
+check(count(labels())===6,'Six legacy/internal source keys retained');
+check(array_keys(requestable_labels())===['performance','absences','tardiness','minor','serious'],'Exactly five employee-disclosable records');
+$_POST=['records'=>['serious','absences','absences']];check(requested_fields()===['absences','serious'],'Canonical record keys');
+foreach([['incentives'],['absences','incentives'],[['bad']],['unknown'],[],['field'=>'absences']] as $selection){$_POST=['records'=>$selection];expect_failure(fn()=>requested_fields());}
+check(request_fields_allowed(array_keys(requestable_labels())),'All five public records permitted');
+foreach([['incentives'],['performance','incentives'],['performance','performance'],[],[['bad']]] as $selection)expect_failure(fn()=>assert_releasable_fields($selection));
 $_POST=['year'=>'2026','quarter'=>'4'];check(period_input()===[2026,4],'Quarter validation');
 $_POST=['year'=>'2026','quarter'=>'5'];expect_failure(fn()=>period_input());
 $_POST=['values'=>['absences'=>'1.44','performance'=>'80.80','tardiness'=>'82','minor'=>'0']];
@@ -58,6 +61,17 @@ check(str_contains($parts['html'],'VERIFIED VALUE')&&str_contains($parts['html']
 $bad=$r;$bad['snapshot']=json(['performance'=>80.8,'incentives'=>55]);expect_failure(fn()=>validated_snapshot($bad));
 $bad=$r;$bad['snapshot']=json(['performance'=>80.8,'absences'=>1.44,'minor'=>0]);expect_failure(fn()=>validated_snapshot($bad));
 $bad=$r;$bad['snapshot']=json(['performance'=>101,'absences'=>1.44]);expect_failure(fn()=>validated_snapshot($bad));
+foreach(['pending','email_failed','completed'] as $state){
+ $restricted=$r;$restricted['status']=$state;$restricted['requested']=json(['performance','incentives']);$restricted['snapshot']=json(['performance'=>80.8,'incentives'=>55]);
+ expect_failure(fn()=>validated_snapshot($restricted));
+ expect_failure(fn()=>records_email_content($restricted));
+ expect_failure(fn()=>records_email_mime($restricted,'restricted_fixture'));
+ expect_failure(fn()=>send_release_email('fixture@example.test',$restricted));
+}
+$restricted=$r;$restricted['requested']=json(['incentives']);$restricted['snapshot']=json(['incentives'=>55]);expect_failure(fn()=>records_email_content($restricted));
+$extra=$r;$extra['snapshot']=json(['performance'=>80.8,'absences'=>1.44,'incentives'=>55]);expect_failure(fn()=>records_email_content($extra));
+$five=$r;$five['requested']=json(array_keys(requestable_labels()));$five['snapshot']=json(['performance'=>80.8,'absences'=>0,'tardiness'=>0,'minor'=>0,'serious'=>0]);
+foreach(records_email_content($five) as $part){foreach(requestable_labels() as $label)check(str_contains($part,$label),'All allowed labels rendered');check(!str_contains($part,'Incentives Percentage'),'Confidential field omitted');}
 // Credit parsing uses official account-plan fixtures, never SMTP send counts.
 $login='test@smtp-brevo.com';
 $account=['relay'=>['enabled'=>true,'data'=>['userName'=>$login]],'plan'=>[['type'=>'free','creditsType'=>'sendLimit','credits'=>250],['type'=>'sms','creditsType'=>'sendLimit','credits'=>15]]];

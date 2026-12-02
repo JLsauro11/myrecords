@@ -12,9 +12,10 @@ function smtp_write($socket,string $text): void {
 function smtp_command($socket,string $command,array $expected): string {smtp_write($socket,$command."\r\n");return smtp_reply($socket,$expected);}
 function validated_snapshot(array $r): array {
  $keys=decoded($r['requested']??null);$values=decoded($r['snapshot']??null);
- if(!$keys||count($keys)!==count(array_unique($keys))||count($keys)!==count($values))fail('The record snapshot is incomplete.');
+ assert_releasable_fields($keys);
+ if(count($keys)!==count($values)||array_diff_key($values,requestable_labels()))fail('The record snapshot is incomplete or contains a restricted record.');
  foreach($keys as $k){
-  if(!is_string($k)||!array_key_exists($k,labels())||!array_key_exists($k,$values))fail('Invalid requested record.');
+  if(!is_string($k)||!array_key_exists($k,requestable_labels())||!array_key_exists($k,$values))fail('Invalid requested record.');
   $v=$values[$k];if((!is_int($v)&&!is_float($v))||!is_finite((float)$v)||$v<0)fail('Invalid record value.');
   if(in_array($k,['performance','incentives'],true)&&$v>100)fail('Invalid record percentage.');
   if(in_array($k,['minor','serious','tardiness'],true)&&floor((float)$v)!==(float)$v)fail('Invalid whole-number record.');
@@ -26,7 +27,7 @@ function records_email_content(array $r): array {
  $plain="Your requested employee records have been verified and approved by HR.\r\n\r\nRequest reference: ".$ref."\r\nReporting period: ".$period."\r\n\r\n";
  $rows='';
  foreach(decoded($r['requested']) as $k){
-  $label=labels()[$k];$value=format_value($k,$values[$k]);
+  $label=requestable_labels()[$k];$value=format_value($k,$values[$k]);
   $plain.=$label.": ".$value."\r\n";
   $rows.='<tr><td style="padding:15px 12px;border-bottom:1px solid #e5e8ee;color:#253143;font-size:14px;line-height:1.45">'.h($label).'</td><td align="right" style="padding:15px 12px;border-bottom:1px solid #e5e8ee;color:#182234;font-weight:700;font-size:15px;line-height:1.45;white-space:normal">'.h($value).'</td></tr>';
  }

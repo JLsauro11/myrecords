@@ -26,7 +26,7 @@ function text_area(string $name,string $label,bool $required=false): void {echo 
 function badge_state(string $s): string {return '<span class="pill state-'.h($s).'">'.h(state_text($s)).'</span>';}
 function start_page(string $title,?array $u=null,string $active=''): void {
  $staff=$u&&$u['type']==='staff';
- echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#ffffff"><title>'.h($title).' | RS8 MyRecords</title><link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2.3.2"><link rel="stylesheet" href="/assets/style.css?v=2.3.2">'.(!$staff?'<link rel="stylesheet" href="/assets/portal.css?v=2.3.2">':'<link rel="stylesheet" href="/assets/staff-mobile.css?v=2.3.2">').'<script defer src="/assets/app.js?v=2.3.2"></script>'.($staff?'<script defer src="/assets/hr-notifications.js?v=2.3.2"></script>':'').'</head><body class="'.($staff?'staff-app':'employee-app').'"><a class="skip-link" href="#main-content">Skip to content</a>';
+ echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#ffffff"><title>'.h($title).' | RS8 MyRecords</title><link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2.3.3"><link rel="stylesheet" href="/assets/style.css?v=2.3.3">'.(!$staff?'<link rel="stylesheet" href="/assets/portal.css?v=2.3.3">':'<link rel="stylesheet" href="/assets/staff-mobile.css?v=2.3.3">').'<script defer src="/assets/app.js?v=2.3.3"></script>'.($staff?'<script defer src="/assets/hr-notifications.js?v=2.3.3"></script>':'').'</head><body class="'.($staff?'staff-app':'employee-app').'"><a class="skip-link" href="#main-content">Skip to content</a>';
  if($staff){
   $menu=['Workspace'=>['dashboard'=>'Overview','requests'=>'Records requests'],'People & records'=>[],'Administration'=>[]];
   if(in_array($u['role'],['admin','processor'],true))$menu['People & records']['quarterly']='Quarterly records';
@@ -42,7 +42,7 @@ function start_page(string $title,?array $u=null,string $active=''): void {
  }
  if(isset($_SESSION['flash'])){$f=$_SESSION['flash'];unset($_SESSION['flash']);echo '<div role="status" class="notice flash '.h($f['type']).'">'.ui_icon($f['type']==='error'?'alert':'check').'<span>'.h($f['message']).'</span></div>';}
 }
-function finish_page(?array $u=null): void {echo '<footer><span>RS8 MyRecords &middot; HR confidential</span><span>v2.3.2</span></footer></main>'.($u&&$u['type']==='staff'?'</div></div>':'').'</body></html>';}
+function finish_page(?array $u=null): void {echo '<footer><span>RS8 MyRecords &middot; HR confidential</span><span>v2.3.3</span></footer></main>'.($u&&$u['type']==='staff'?'</div></div>':'').'</body></html>';}
 function heading(string $title,string $subtitle=''): void {echo '<div class="heading"><h1>'.h($title).'</h1>'.($subtitle!==''?'<p>'.h($subtitle).'</p>':'').'</div>';}
 function empty_state(string $text): void {ui_empty($text);}
 
@@ -72,8 +72,8 @@ function view_new(array $u): void {
  select_field('period','Reporting period',$periodOptions,count($periods)===1?array_key_last($periodOptions):'',true);
  echo '<div class="portal-period-note">'.ui_icon('info').'<span>Only open periods with a verified employee identity link are available.</span></div></div>';
  echo '<fieldset class="portal-record-fieldset"><legend class="portal-sr-only">Choose records</legend><div class="portal-record-heading"><div><h3>Choose records</h3><p id="portal-record-count" aria-live="polite" hidden></p></div><label class="check select-all"><input type="checkbox" id="select-all"><span>Select all records</span></label></div><div class="records-list portal-records">';
- $icons=['performance'=>'quarterly','absences'=>'calendar','tardiness'=>'clock','minor'=>'requests','serious'=>'alert','incentives'=>'trophy'];
- foreach(labels() as $k=>$label)echo '<label class="check portal-record-tile"><span class="record-tile-icon">'.ui_icon($icons[$k]??'requests').'</span><span class="record-tile-label">'.h($label).'</span><input type="checkbox" name="records[]" value="'.h($k).'"></label>';
+ $icons=['performance'=>'quarterly','absences'=>'calendar','tardiness'=>'clock','minor'=>'requests','serious'=>'alert'];
+ foreach(requestable_labels() as $k=>$label)echo '<label class="check portal-record-tile"><span class="record-tile-icon">'.ui_icon($icons[$k]??'requests').'</span><span class="record-tile-label">'.h($label).'</span><input type="checkbox" name="records[]" value="'.h($k).'"></label>';
  echo '</div></fieldset><details class="privacy portal-privacy" open><summary>'.ui_icon('shield').'<span>Data privacy and confidentiality</span><span class="portal-disclosure-arrow">'.ui_icon('chevron').'</span></summary><p>Your identity, selected records and request history will be processed by authorized HR staff for verification and release. Only the requested information will be sent directly to your registered email. Email can be retained or forwarded by recipients; keep your account secure and do not share confidential records. HR retains an audit trail. Contact HR for corrections or privacy concerns.</p></details><div class="portal-consent">';
  check_field('consent','I confirm that I am requesting my own records and acknowledge the privacy and confidentiality notice.',false,'yes',true);
  echo '</div><div class="portal-submit-area"><p id="portal-submit-hint" aria-live="polite" hidden></p><button class="primary portal-primary" type="submit">Submit records request '.ui_icon('arrow').'</button></div></form></section></div>';
@@ -153,17 +153,31 @@ function value_fields(array $keys,array $vals,bool $required): void {
 }
 function view_request(array $u,int $id): void {
  $r=one('SELECT r.*,e.full_name,e.department,e.email,e.enabled,e.employment_status,e.access_version FROM requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?',[$id]);if(!$r)fail('Request not found.');
- $keys=decoded($r['requested']);$vals=decoded($r['snapshot']);$source=one('SELECT record_values FROM quarterly_records WHERE employee_id=? AND report_year=? AND quarter=?',[$r['employee_id'],$r['report_year'],$r['quarter']]);
+ $storedKeys=decoded($r['requested']);$storedValues=decoded($r['snapshot']);
+ $disclosureAllowed=request_fields_allowed($storedKeys)&&!array_diff_key($storedValues,requestable_labels());
+ $keys=array_values(array_intersect(array_keys(requestable_labels()),array_filter($storedKeys,'is_string')));
+ $vals=array_intersect_key($storedValues,requestable_labels());$source=one('SELECT record_values FROM quarterly_records WHERE employee_id=? AND report_year=? AND quarter=?',[$r['employee_id'],$r['report_year'],$r['quarter']]);
  start_page('Request '.$id,$u,'requests');echo link_to('requests','← Back to requests',[],'text-link');heading(reference($r),period_text($r).' | '.$r['full_name']);
  $tab=workspace_tab(['review','actions','activity'],'review');workspace_tabs('request',['review'=>'Review & release','actions'=>'Other actions','activity'=>'Activity'],$tab,['id'=>$id]);
  $canRelease=in_array($u['role'],['admin','processor','approver'],true);
  if($tab==='activity'){echo '<section class="card"><h2>Request activity</h2>';audit_table(all('SELECT * FROM audit_log WHERE request_id=? ORDER BY id DESC LIMIT 50',[$id]));echo '</section>';finish_page($u);return;}
- if($tab==='review'){echo '<div class="detail-grid request-detail-grid"><section class="card request-info-card"><div class="between"><h2>Request information</h2>'.badge_state($r['status']).'</div><dl><dt>Employee</dt><dd>'.h($r['full_name']).'</dd><dt>Department</dt><dd>'.h($r['department']).'</dd><dt>Submitted email</dt><dd>'.h($r['submitted_email']).'</dd><dt>Current registered email</dt><dd>'.h($r['email']??'Not registered').'</dd><dt>Submitted</dt><dd>'.h($r['created_at']).'</dd><dt>Requested records</dt><dd>'.h(implode(', ',array_map(fn($k)=>labels()[$k],$keys))).'</dd></dl>';
+ if($tab==='review'){echo '<div class="detail-grid request-detail-grid"><section class="card request-info-card"><div class="between"><h2>Request information</h2>'.badge_state($r['status']).'</div><dl><dt>Employee</dt><dd>'.h($r['full_name']).'</dd><dt>Department</dt><dd>'.h($r['department']).'</dd><dt>Submitted email</dt><dd>'.h($r['submitted_email']).'</dd><dt>Current registered email</dt><dd>'.h($r['email']??'Not registered').'</dd><dt>Submitted</dt><dd>'.h($r['created_at']).'</dd><dt>Requested records</dt><dd>'.h($keys?implode(', ',array_map(fn($k)=>requestable_labels()[$k],$keys)):'No currently disclosable records').'</dd></dl>';
  if($r['submitted_email']!==$r['email'])echo '<div class="notice error">Registered email changed. Confirm the employee identity before verification. The original email will not be used.</div>';
  if($r['remarks'])echo '<div class="notice">'.h($r['remarks']).'</div>';
  echo '</section><section class="card release-card"><h2>Verify &amp; send records</h2>';
  $canRelease=in_array($u['role'],['admin','processor','approver'],true);
- if(in_array($r['status'],['pending','processing','for_approval'],true)&&$canRelease){
+ if(!$disclosureAllowed){
+  echo '<div class="notice error"><strong>Employee disclosure restricted</strong><br>This request contains a previously available record that is now confidential. It cannot be released, retried or copied by email.</div>';
+  if(in_array($r['status'],['pending','processing','for_approval','email_failed'],true)){
+   echo '<p class="muted">Cancel this request under Other actions and ask the employee to submit a new request using the available records.</p>'.link_to('request','Other actions',['id'=>$id,'tab'=>'actions'],'secondary');
+  }else echo '<p class="muted">The historical request and original snapshot are retained. Previously sent emails cannot be recalled by this portal.</p>';
+  // Show only previously verified, still-disclosable values to HR.
+  if($vals&&$keys){
+   echo '<div class="table-wrap"><table><thead><tr><th>Available record</th><th>Historical verified value</th></tr></thead><tbody>';
+   foreach($keys as $k)if(array_key_exists($k,$vals))echo '<tr><td>'.h(requestable_labels()[$k]).'</td><td><strong>'.h(format_value($k,$vals[$k])).'</strong></td></tr>';
+   echo '</tbody></table></div>';
+  }
+ }elseif(in_array($r['status'],['pending','processing','for_approval'],true)&&$canRelease){
   echo '<p class="muted">Confirm the employee identity and the requested record values. One action verifies, approves and emails these values directly to the current registered account.</p>';
   echo '<div class="notice">Release recipient: <strong>'.h($r['email']??'Not registered').'</strong><br>Record values will appear in the email itself. Verify the recipient carefully.</div>';
   try{

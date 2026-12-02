@@ -24,7 +24,7 @@ $board=['id'=>$cfg['board_id'],'name'=>$cfg['board_title'],'groups'=>[['id'=>$cf
 $api=fn(string $q)=>['boards'=>[$board]];
 function render(string $name,array $params,callable $fn): void {
  global $out;$_GET=$params;ob_start();$fn();$html=ob_get_clean();
- if(!str_contains($html,'v2.3.2')||!str_contains($html,'id="main-content"'))throw new RuntimeException('Failed to render '.$name);
+ if(!str_contains($html,'v2.3.3')||!str_contains($html,'id="main-content"'))throw new RuntimeException('Failed to render '.$name);
  file_put_contents($out.'/'.$name.'.html',$html);
 }
 render('dashboard',[],fn()=>view_dashboard($staff));
@@ -37,6 +37,11 @@ render('requests',[],fn()=>view_requests($staff));
 query('INSERT INTO requests(employee_id,report_year,quarter,requested,request_hash,submitted_email,consent_version) VALUES(?,2026,2,?,?,?,?)',[$employee['id'],json(['performance','absences']),hash('sha256','mobile-request-fixture'),'report-fixture@gmail.com','1.1']);
 $mobileRequestId=(int)db()->lastInsertId();
 render('request-detail',['id'=>(string)$mobileRequestId],fn()=>view_request($staff,$mobileRequestId));
+foreach(['pending','email_failed','completed'] as $status){
+ query('INSERT INTO requests(employee_id,report_year,quarter,requested,request_hash,submitted_email,consent_version,status,snapshot) VALUES(?,2026,2,?,?,?,?,?,?)',[$employee['id'],json(['performance','incentives']),hash('sha256','restricted-fixture-'.$status),'report-fixture@gmail.com','1.1',$status,json(['performance'=>78.5,'incentives'=>93.21])]);
+ $restrictedId=(int)db()->lastInsertId();
+ render('restricted-'.$status,['id'=>(string)$restrictedId],fn()=>view_request($staff,$restrictedId));
+}
 render('settings',['year'=>'2026','quarter'=>'3','from'=>'reports'],fn()=>view_settings($staff));
 render('staff',[],fn()=>view_staff($staff));
 render('staff-add',['mode'=>'add'],fn()=>view_staff($staff));
@@ -55,7 +60,7 @@ render('employee-portal',[],fn()=>view_new($employee));
 $_SESSION['submission_receipt']='MR-2026-000123';
 render('submitted',[],fn()=>view_submitted($employee));
 require_once dirname(__DIR__).'/app/smtp.php';
-$emailFixture=['id'=>123,'report_year'=>2026,'quarter'=>3,'requested'=>json(['performance','absences','tardiness','minor','serious','incentives']),'snapshot'=>json(['performance'=>78.5,'absences'=>1.44,'tardiness'=>6,'minor'=>0,'serious'=>0,'incentives'=>75])];
+$emailFixture=['id'=>123,'report_year'=>2026,'quarter'=>3,'requested'=>json(array_keys(requestable_labels())),'snapshot'=>json(['performance'=>78.5,'absences'=>1.44,'tardiness'=>6,'minor'=>0,'serious'=>0])];
 $boundary='myrecords_fixture_boundary';
 file_put_contents($out.'/email-fixture.eml',"MIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"$boundary\"\r\n\r\n".records_email_mime($emailFixture,$boundary));
 echo "Rendered production UI views using isolated synthetic data.\n";

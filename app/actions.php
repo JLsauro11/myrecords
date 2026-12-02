@@ -77,6 +77,7 @@ function send_verified_request(): never {
  $result=transactional(function()use($u,$id,$retry,$prepared){
   [$r,$e]=locked_request($id);
   assert_state($r,$retry?['email_failed']:['pending','processing','for_approval']);
+  assert_releasable_fields(decoded($r['requested']));
   release_identity($e);
   if($retry){
    if($r['verified_email']!==$e['email']||(int)$r['verified_version']!==(int)$e['access_version'])fail('Employee identity changed. HR must revalidate the request.');
@@ -106,7 +107,7 @@ function send_verified_request(): never {
 function send_legacy_copy(): never {
  require_identity('staff',['admin','processor','approver']);$id=ident($_POST['id']??null);
  $result=transactional(function()use($id){
-  [$r,$e]=locked_request($id);assert_state($r,['completed']);release_identity($e);
+  [$r,$e]=locked_request($id);assert_state($r,['completed']);assert_releasable_fields(decoded($r['requested']));release_identity($e);
   if($r['verified_email']!==$e['email']||(int)$r['verified_version']!==(int)$e['access_version'])fail('The registered account has changed since the original release. Ask the employee to submit a new request.');
   if(one("SELECT id FROM audit_log WHERE request_id=? AND event='records_email_accepted' LIMIT 1",[$id]))fail('A records email has already been accepted for this request.');
   validated_snapshot($r);

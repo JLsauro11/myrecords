@@ -27,7 +27,7 @@ assert image.startswith(b"\x89PNG\r\n\x1a\n")
 (root / "email-preview.html").write_text(html.get_content().replace("cid:" + cid, "data:image/png;base64," + base64.b64encode(image).decode("ascii")), encoding="utf-8")
 base = "http://127.0.0.1:8792"
 names = ["dashboard", "sources", "quarterly", "employees", "sync", "profile",
-         "requests", "request-detail", "settings", "staff", "staff-add", "connect", "links",
+         "requests", "request-detail", "restricted-pending", "restricted-email_failed", "restricted-completed", "settings", "staff", "staff-add", "connect", "links",
          "manual", "unmatched", "resolve", "verified", "login", "notice",
          "employee-no-period", "employee-portal", "submitted"]
 with sync_playwright() as p:
@@ -80,6 +80,12 @@ with sync_playwright() as p:
                 assert page.locator("#hr-notification-toast").is_visible()
             if name == "employee-portal":
                 assert page.locator("#hr-notifications").count() == 0
+            if name.startswith("restricted-"):
+                assert page.get_by_text("Employee disclosure restricted", exact=True).is_visible()
+                assert page.get_by_role("button", name="Verify & Send Email").count() == 0
+                assert page.get_by_role("button", name="Retry Email").count() == 0
+                assert page.get_by_role("button", name="Send Records Email Copy").count() == 0
+                assert "93.21%" not in page.content()
             if name == "request-detail":
                 submit = page.get_by_role("button", name="Verify & Send Email")
                 assert submit.is_disabled()
@@ -134,13 +140,15 @@ with sync_playwright() as p:
                 submit = page.get_by_role("button", name="Submit records request")
                 assert submit.is_disabled()
                 assert page.locator("select[name=period]").input_value() == "2026:3"
-                assert page.locator("input[name='records[]']").count() == 6
-                assert page.locator("#portal-record-count").inner_text() == "0 of 6 selected"
+                assert page.locator("input[name='records[]']").count() == 5
+                assert page.locator("input[name='records[]'][value='incentives']").count() == 0
+                assert page.get_by_text("Incentives Percentage", exact=True).count() == 0
+                assert page.locator("#portal-record-count").inner_text() == "0 of 5 selected"
                 page.locator("input[name='records[]']").first.check()
-                assert page.locator("#portal-record-count").inner_text() == "1 of 6 selected"
+                assert page.locator("#portal-record-count").inner_text() == "1 of 5 selected"
                 assert page.locator("#select-all").evaluate("(e) => e.indeterminate")
                 page.locator("#select-all").check()
-                assert page.locator("#portal-record-count").inner_text() == "6 of 6 selected"
+                assert page.locator("#portal-record-count").inner_text() == "5 of 5 selected"
                 assert submit.is_disabled()
                 page.locator("input[name=consent]").check()
                 assert submit.is_enabled()

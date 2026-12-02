@@ -77,9 +77,27 @@ function period_input(): array {
  if(!preg_match('/^20[0-9]{2}$/',$y)||!in_array($q,['1','2','3','4'],true))fail('Select a valid reporting period.');
  return [(int)$y,(int)$q];
 }
+// Explicit employee-disclosure allowlist. Internal source mappings retain their
+// existing shape and hash so already verified employee links remain valid.
+function requestable_labels(): array {
+ return array_intersect_key(labels(),array_fill_keys(['performance','absences','tardiness','minor','serious'],true));
+}
+function request_fields_allowed(array $keys): bool {
+ if(!$keys||!array_is_list($keys))return false;
+ $allowed=requestable_labels();$seen=[];
+ foreach($keys as $k){
+  if(!is_string($k)||!isset($allowed[$k])||isset($seen[$k]))return false;
+  $seen[$k]=true;
+ }
+ return true;
+}
+function assert_releasable_fields(array $keys): void {
+ if(!request_fields_allowed($keys))fail('This request includes a record that is no longer available for employee disclosure. Cancel the outstanding request and ask the employee to submit a new request.');
+}
 function requested_fields(): array {
- $v=$_POST['records']??[];if(!is_array($v)||array_filter($v,fn($k)=>!is_string($k)||!array_key_exists($k,labels())))fail('Invalid record selection.');
- $keys=array_values(array_intersect(array_keys(labels()),$v));if(!$keys)fail('Select at least one record.');return $keys;
+ $v=$_POST['records']??[];$allowed=requestable_labels();
+ if(!is_array($v)||!array_is_list($v)||array_filter($v,fn($k)=>!is_string($k)||!array_key_exists($k,$allowed)))fail('Invalid record selection. Select only the available records.');
+ $keys=array_values(array_intersect(array_keys($allowed),$v));if(!$keys)fail('Select at least one record.');return $keys;
 }
 function values_input(array $keys,bool $required): array {
  $v=$_POST['values']??[];if(!is_array($v))fail('Invalid values.');
