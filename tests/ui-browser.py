@@ -54,6 +54,8 @@ with sync_playwright() as p:
             if name == "dashboard":
                 page.get_by_role("button", name="Notifications (1 unread)").click()
                 assert page.locator("#hr-notification-panel").is_visible()
+                assert not page.locator("#hr-scheduler-state").is_visible()
+                assert page.locator(".hr-push-note").count() == 0
                 assert page.get_by_text("MR-2026-000123 · Q3 2026 · Pending", exact=True).is_visible()
                 assert page.locator("#hr-read-all").is_enabled()
                 assert page.locator("#hr-count-all").inner_text() == "2"
@@ -206,5 +208,46 @@ with sync_playwright() as p:
         page.screenshot(path=str(screens / f"email-preview-{width}.png"), full_page=True)
         assert not errors, errors
         page.close()
+    # Isolated device fixtures; no real browser subscriptions or provider calls.
+    for permission, registered, scheduler in [("granted", True, "active"), ("default", False, "active"), ("denied", False, "error")]:
+        page = browser.new_page(viewport={"width": 375, "height": 667})
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script(f"""Object.defineProperty(Notification, 'permission', {{get: () => '{permission}', configurable:true}});
+        navigator.serviceWorker.getRegistration = async () => ({{pushManager: {{getSubscription: async () => {str(registered).lower()} ? {{endpoint:'https://example.test/push/fixture',unsubscribe:async()=>true}} : null}}}});
+        """)
+        def device_fixture(route):
+            body = route.request.post_data or ""
+            if "op=device" in body:
+                route.fulfill(json={"status":"ok","enabled":registered})
+            elif "op=disable" in body:
+                route.fulfill(json={"status":"ok"})
+            else:
+                route.fulfill(json={"status":"ok","scheduler":scheduler,"total":0,"unread":0,"items":[],"unread_items":[]})
+        page.route("**/index.php?page=hr_notifications", device_fixture)
+        page.route("**/index.php?page=email_usage", lambda r: r.fulfill(json={"status":"daily","limit":300,"used":4,"remaining":296,"checked_at":1796083200}))
+        page.goto(f"{base}/dashboard.html", wait_until="networkidle")
+        page.get_by_role("button", name="Notifications", exact=True).click()
+        toggle = page.locator("#hr-push-toggle")
+        assert page.locator(".hr-push-note").count() == 0
+        if registered:
+            page.get_by_role("button", name="Disable", exact=True).wait_for()
+            assert toggle.get_attribute("aria-pressed") == "true"
+            assert not page.locator("#hr-device-status").is_visible()
+            assert not page.locator("#hr-scheduler-state").is_visible()
+            toggle.click()
+            page.get_by_role("button", name="Enable", exact=True).wait_for()
+            assert toggle.get_attribute("aria-pressed") == "false"
+            assert not page.locator("#hr-device-status").is_visible()
+        elif permission == "denied":
+            assert toggle.is_disabled()
+            assert page.get_by_text("Blocked in browser settings", exact=True).is_visible()
+            assert page.locator("#hr-scheduler-state").is_visible()
+        else:
+            assert toggle.is_enabled()
+            assert not page.locator("#hr-device-status").is_visible()
+            assert not page.locator("#hr-scheduler-state").is_visible()
+        assert not errors, errors
+        page.close()
     browser.close()
-print("Desktop/mobile layout, native selection, navigation and confirmation controls passed.")
+print("Desktop/mobile layout, native selection, navigation, confirmation and compact notification controls passed.")

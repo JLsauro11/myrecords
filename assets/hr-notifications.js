@@ -46,8 +46,9 @@ document.addEventListener('DOMContentLoaded',()=>{
   feedNote.hidden=n<=items.length;feedNote.textContent='Showing latest '+items.length+' of '+n+' '+(filter==='unread'?'unread notifications':'notifications')+'.';
  }
  function render(data){
-  const scheduler=el('hr-scheduler-state');const states={not_seen:'Scheduler not started · Set up Hostinger cron',delayed:'Scheduler delayed · Check Hostinger cron',error:'Scheduler error · Check cron output',running:'Scheduler running',active:'Scheduler active'};
-  scheduler.textContent=states[data.scheduler]||'Scheduler status unavailable';scheduler.dataset.state=data.scheduler||'unknown';
+  const scheduler=el('hr-scheduler-state');const issues={not_seen:'Backup scheduler not started · Check Hostinger cron',delayed:'Backup scheduler delayed · Check Hostinger cron',error:'Backup scheduler error · Check cron output'};
+  scheduler.textContent=issues[data.scheduler]||'';scheduler.dataset.state=data.scheduler||'unknown';
+  scheduler.hidden=!Object.prototype.hasOwnProperty.call(issues,data.scheduler);
   const n=Number(data.unread)||0,items=Array.isArray(data.items)?data.items:[];
   feed={...data,unread:n,total:Number.isFinite(Number(data.total))?Number(data.total):items.length,items};
   badge.textContent=n>99?'99+':String(n);badge.hidden=n===0;bell.setAttribute('aria-label','Notifications'+(n?' ('+n+' unread)':''));
@@ -61,14 +62,18 @@ document.addEventListener('DOMContentLoaded',()=>{
   el('hr-toggle-label').textContent=enabled?'Disable':'Enable';toggle.setAttribute('aria-pressed',String(enabled));
   const denied=supported&&Notification.permission==='denied';
   toggle.disabled=busy||!available||!supported||(!enabled&&denied);
-  let state='off',title='Not enabled on this device',detail='Enable and allow browser notifications to receive background alerts.';
+  let state='off',title='',detail='';
   if(!available){state='checking';title='Notifications unavailable';detail='Check the notification setup or sign in again.';}
   else if(!supported){state='blocked';title='Push is unavailable in this browser';detail='Use a regular supported browser profile over HTTPS.';}
   else if(denied){state='blocked';title='Blocked in browser settings';detail='Exit Incognito. In Chrome, open Site settings for MyRecords, set Notifications to Allow, then reload.';}
-  else if(enabled&&Notification.permission==='granted'){state='on';title='Enabled on this device';detail='Permission granted and device registered. New requests trigger push immediately; the scheduler handles retries.';}
+  else if(enabled&&Notification.permission==='granted'){state='on';}
   else if(enabled){state='blocked';title='Browser permission required';detail='Allow notifications in Site settings or disable this registration.';}
-  if(busy){state='checking';title='Updating device';detail='Checking your browser push registration.';}
-  el('hr-device-status').dataset.state=state;pushState.textContent=title;el('hr-push-detail').textContent=detail;
+  if(busy){state='checking';title='';detail='';}
+  const status=el('hr-device-status');
+  status.dataset.state=state;pushState.textContent=title;el('hr-push-detail').textContent=detail;
+  // Keep the normal on/off experience clean; show actionable issues only.
+  status.hidden=title==='';
+  toggle.setAttribute('aria-busy',String(busy));
  }
  allFilter.addEventListener('click',()=>{filter='all';draw();});
  unreadFilter.addEventListener('click',()=>{filter='unread';draw();});
@@ -82,7 +87,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  async function refresh(){
   if(loading||stopped)return;loading=true;
   try{const data=await api();available=true;nextPoll=0;render(data);await checkDevice();}
-  catch(e){available=false;nextPoll=Date.now()+15000;feed=null;renderedKey='';el('hr-scheduler-state').textContent='Scheduler status unavailable';el('hr-scheduler-state').dataset.state='unknown';badge.hidden=true;el('hr-count-all').textContent='—';el('hr-count-unread').textContent='—';list.replaceChildren();readAll.disabled=true;feedNote.hidden=true;emptyState('Unable to load notifications',e.message||'Notifications unavailable.');}
+  catch(e){available=false;nextPoll=Date.now()+15000;feed=null;renderedKey='';el('hr-scheduler-state').textContent='';el('hr-scheduler-state').dataset.state='unknown';el('hr-scheduler-state').hidden=true;badge.hidden=true;el('hr-count-all').textContent='—';el('hr-count-unread').textContent='—';list.replaceChildren();readAll.disabled=true;feedNote.hidden=true;emptyState('Unable to load notifications',e.message||'Notifications unavailable.');}
   finally{loading=false;pushUI();}
  }
  bell.addEventListener('click',()=>{panel.hidden=!panel.hidden;bell.setAttribute('aria-expanded',String(!panel.hidden));if(!panel.hidden)refresh();});
@@ -106,7 +111,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     await api('subscribe',{endpoint:subscription.endpoint,public_key:key.public_key});enabled=true;
    }
    busy=false;pushUI();
-  }catch(e){busy=false;pushUI();el('hr-device-status').dataset.state='blocked';pushState.textContent='Unable to update push';el('hr-push-detail').textContent=e.message||'Check browser permissions and try again.';}
+  }catch(e){busy=false;pushUI();el('hr-device-status').dataset.state='blocked';el('hr-device-status').hidden=false;pushState.textContent='Unable to update push';el('hr-push-detail').textContent=e.message||'Check browser permissions and try again.';}
  });
  refresh();setInterval(()=>{if(!document.hidden&&Date.now()>=nextPoll)refresh();},3000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
