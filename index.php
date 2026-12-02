@@ -19,7 +19,10 @@ try{
  $c=config();db()->query('SELECT id FROM employees LIMIT 1');
  $page=is_string($_GET['page']??null)?$_GET['page']:'home';
  if($_SERVER['REQUEST_METHOD']==='POST'){handle_post();}
- if($page==='oauth_start'){oauth_start(($_GET['mode']??'')==='staff'?'staff':'employee');}
+ if($page==='oauth_start'){
+  $mode=($_GET['mode']??'')==='staff'?'staff':'employee';
+  oauth_start($mode,remember_consume_optin($mode,$_GET['remember_optin']??null));
+ }
  if($page==='oauth_callback'){oauth_callback();}
  $u=identity();
  switch($page){

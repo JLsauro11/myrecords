@@ -139,16 +139,17 @@ function hr_notice_endpoint(): never {
     case 'prepare':$result=['status'=>'ok','public_key'=>hr_push_key(true)['public']];break;
     case 'subscribe':
      $key=hr_push_key(false);if(!$key||!hash_equals($key['public'],field('public_key',100)))fail('Push key changed. Enable notifications again.');
-     $_SESSION['hr_push_device']=hr_push_register($u,field('endpoint',2048));$result=['status'=>'ok','enabled'=>true];break;
+     $_SESSION['hr_push_device']=hr_push_register($u,field('endpoint',2048));remember_bind_push($u,$_SESSION['hr_push_device']);$result=['status'=>'ok','enabled'=>true];break;
     case 'device':
      $endpoint=field('endpoint',2048);$hash=hash('sha256',$endpoint);
      $row=hr_push_endpoint($endpoint)?one('SELECT endpoint_hash FROM hr_push_subscriptions WHERE endpoint_hash=? AND staff_id=? AND access_version=?',[$hash,$u['id'],$u['access_version']]):null;
      if($row)$_SESSION['hr_push_device']=$hash;else unset($_SESSION['hr_push_device']);
+     remember_bind_push($u,$row?$hash:null);
      $result=['status'=>'ok','enabled'=>(bool)$row];break;
     case 'disable':
      $endpoint=field('endpoint',2048);
      if($endpoint!==''&&hr_push_endpoint($endpoint))query('DELETE FROM hr_push_subscriptions WHERE endpoint_hash=? AND staff_id=?',[hash('sha256',$endpoint),$u['id']]);
-     hr_push_revoke_current($u);$result=['status'=>'ok','enabled'=>false];break;
+     hr_push_revoke_current($u);remember_bind_push($u,null);$result=['status'=>'ok','enabled'=>false];break;
     default:fail('Invalid notification action.');
    }
   }else{http_response_code(405);$result=['status'=>'unavailable'];}

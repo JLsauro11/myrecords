@@ -1,5 +1,15 @@
 'use strict';
 document.addEventListener('DOMContentLoaded',()=>{
+ // Keep OAuth as top-level link navigation rather than a form redirect:
+ // browsers may block external form redirects under form-action 'self'.
+ const hrLogin=document.getElementById('hr-login-link');
+ const rememberChoice=document.querySelector('.trusted-device-check');
+ if(hrLogin&&rememberChoice&&hrLogin.dataset.rememberHref){
+  const box=rememberChoice.querySelector('input[type=checkbox]');
+  const sync=()=>{hrLogin.setAttribute('href',box.checked?hrLogin.dataset.rememberHref:hrLogin.dataset.normalHref);};
+  box.checked=false;rememberChoice.hidden=false;box.addEventListener('change',sync);sync();
+  window.addEventListener('pageshow',sync);
+ }
  // Keep native select values and form validation; enhance only long lists.
  for(const select of document.querySelectorAll('select[data-searchable]')){
   const options=[...select.options];if(options.length<2)continue;

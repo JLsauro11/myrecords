@@ -154,7 +154,15 @@ with sync_playwright() as p:
             if name == "login":
                 assert page.locator("link[href*='portal.css']").count() == 1
                 assert "mode=employee" in page.get_by_role("link", name="Continue with Google").get_attribute("href")
-                assert "mode=staff" in page.get_by_role("link", name="HR Administration sign-in").get_attribute("href")
+                hr_login = page.get_by_role("link", name="HR Administration sign-in")
+                remember = page.get_by_role("checkbox", name="Keep me signed in")
+                assert remember.is_visible() and not remember.is_checked()
+                assert "mode=staff" in hr_login.get_attribute("href")
+                assert "remember_optin" not in hr_login.get_attribute("href")
+                remember.check()
+                assert "remember_optin=" in hr_login.get_attribute("href")
+                remember.uncheck()
+                assert "remember_optin" not in hr_login.get_attribute("href")
                 if width <= 390:
                     assert page.locator(".portal-login-card").bounding_box()["y"] < page.locator(".portal-hero").bounding_box()["y"]
             if name == "notice":

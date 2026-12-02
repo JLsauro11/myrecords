@@ -13,6 +13,16 @@ require dirname(__DIR__).'/app/actions.php';
 require dirname(__DIR__).'/app/deletion.php';
 function check(bool $ok,string $message): void {if(!$ok)throw new RuntimeException($message);}
 function expect_failure(callable $f): void {try{$f();}catch(DomainException $e){return;}throw new RuntimeException('Expected validation failure');}
+$rememberFixture=str_repeat('a',32).'.'.str_repeat('b',64);
+check(remember_parts($rememberFixture)===['selector'=>str_repeat('a',32),'validator'=>str_repeat('b',64)],'Remember token has strict random token shape');
+foreach([null,[],'',str_repeat('a',96),$rememberFixture."\n",strtoupper($rememberFixture)] as $bad)check(remember_parts($bad)===null,'Invalid remember cookie rejected');
+check(REMEMBER_LIFETIME===2592000&&REMEMBER_RENEW_WINDOW===2505600,'Thirty-day rolling trusted-device policy');
+$opt=remember_optin_nonce();
+check(!remember_consume_optin('employee',$opt),'Employee cannot opt into HR persistent login');
+$opt=remember_optin_nonce();
+check(!remember_consume_optin('staff','bad'),'Untrusted opt-in rejected');
+$opt=remember_optin_nonce();
+check(remember_consume_optin('staff',$opt)&&!remember_consume_optin('staff',$opt),'Single-use browser-bound HR opt-in');
 check(email_value(' TEST@GMAIL.COM ')==='test@gmail.com','Normalize email');
 check(email_value('',true)===null,'Optional email');
 expect_failure(fn()=>email_value("x@example.com\r\nBcc: bad@example.com"));

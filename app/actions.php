@@ -155,7 +155,7 @@ function save_staff(): never {
  transactional(function()use($id,$email,$role,$enabled){
   if(!$id){query('INSERT INTO staff(email,role,enabled) VALUES(?,?,?)',[$email,$role,$enabled]);audit('staff_created',null,null,['staff_id'=>(int)db()->lastInsertId(),'role'=>$role]);return;}
   $old=one('SELECT * FROM staff WHERE id=? FOR UPDATE',[$id]);if(!$old)fail('HR account not found.');
-  query('UPDATE staff SET email=?,role=?,enabled=?,google_sub=?,access_version=access_version+1 WHERE id=?',[$email,$role,$enabled,$old['email']===$email?$old['google_sub']:null,$id]);audit('staff_updated',null,null,['staff_id'=>$id,'role'=>$role,'enabled'=>$enabled]);
+  query('UPDATE staff SET email=?,role=?,enabled=?,google_sub=?,access_version=access_version+1 WHERE id=?',[$email,$role,$enabled,$old['email']===$email?$old['google_sub']:null,$id]);remember_revoke_staff($id);audit('staff_updated',null,null,['staff_id'=>$id,'role'=>$role,'enabled'=>$enabled]);
  });
  flash('HR account saved.');go('staff');
 }
@@ -170,7 +170,7 @@ function export_employees(): never {
 function handle_post(): never {
  check_csrf();$act=field('action',40);
  switch($act){
- case 'logout':if($logoutUser=identity()){if($logoutUser['type']==='staff')hr_push_revoke_current($logoutUser);audit('logout');}$_SESSION=[];session_regenerate_id(true);go('home');
+ case 'logout':$beforeLogout=$_SESSION['identity']??[];$logoutUser=identity();remember_revoke_current($beforeLogout);if($logoutUser){if($logoutUser['type']==='staff')hr_push_revoke_current($logoutUser);audit('logout');}$_SESSION=[];session_regenerate_id(true);go('home');
  case 'submit':submit_request();
  case 'employee_save':save_employee();
  case 'request_delete_preview':preview_deletion('requests');

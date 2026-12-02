@@ -1,0 +1,67 @@
+<?php
+declare(strict_types=1);
+if(PHP_SAPI!=='cli'||getenv('MYRECORDS_DELETION_TEST')!=='1')exit(1);
+define('MYRECORDS',true);
+require dirname(__DIR__).'/app/bootstrap.php';
+require dirname(__DIR__).'/app/hr_notifications.php';
+if(config()['db_name']!=='myrecords_deletion_test'||config()['db_host']!=='127.0.0.1')throw new RuntimeException('Disposable DB required');
+function rcheck(bool $ok,string $message): void {if(!$ok)throw new RuntimeException($message);}
+rcheck(remember_ready(),'Remember schema ready');
+query("INSERT INTO staff(email,role,google_sub) VALUES('remember-test@example.test','admin','fixture-google-sub')");
+$staff=one("SELECT * FROM staff WHERE email='remember-test@example.test'");
+$id=(int)$staff['id'];
+$login=fn()=>['type'=>'staff','id'=>$id,'email'=>$staff['email'],'sub'=>$staff['google_sub'],'version'=>(int)$staff['access_version'],'issued'=>time(),'last'=>time()];
+$_SESSION['identity']=$login();
+rcheck(remember_issue($staff),'Opt-in issues a token');
+$cookie=$_COOKIE[REMEMBER_COOKIE];$p=remember_parts($cookie);$selector=$p['selector'];
+$stored=one('SELECT * FROM staff_remember_tokens WHERE selector=?',[$selector]);
+rcheck($stored['validator_hash']===hash('sha256',$p['validator'])&&$stored['validator_hash']!==$p['validator'],'Only hashed validator stored');
+$_SESSION['identity']['issued']=time()-90000;$_SESSION['identity']['last']=time()-7200;
+rcheck(identity()['id']===$staff['id'],'Remembered session survives prior inactivity and absolute limits');
+$hash=hr_push_register($staff,'https://fcm.googleapis.com/fcm/send/remember-fixture');
+$_SESSION['hr_push_device']=$hash;remember_bind_push($staff,$hash);
+$expires=time()+3600;query('UPDATE staff_remember_tokens SET expires_at=? WHERE selector=?',[$expires,$selector]);
+$_GET=['page'=>'hr_notifications'];$_SERVER['REQUEST_METHOD']='GET';
+rcheck(identity()!==null&&(int)one('SELECT expires_at FROM staff_remember_tokens WHERE selector=?',[$selector])['expires_at']===$expires,'Background polling does not extend token');
+$_GET=['page'=>'dashboard'];rcheck(identity()!==null&&(int)one('SELECT expires_at FROM staff_remember_tokens WHERE selector=?',[$selector])['expires_at']>time()+REMEMBER_RENEW_WINDOW,'Real navigation renews token');
+$_SESSION=[];$oldSession=session_id();
+$restored=remember_restore_token($p);
+rcheck($restored!==null&&(int)$restored['id']===$id&&session_id()!==$oldSession,'New PHP session restored and ID rotated');
+rcheck($_COOKIE[REMEMBER_COOKIE]!==$cookie&&remember_restore_token($p)===null,'Old validator cannot be replayed');
+rcheck($_SESSION['hr_push_device']===$hash,'Push device survives session restoration');
+$rotated=remember_parts($_COOKIE[REMEMBER_COOKIE]);
+rcheck(identity()!==null,'Restored session validated');
+// Even if a browser drops the persistent cookie, explicit logout of the
+// original session must revoke the token and its linked device.
+$prior=$_SESSION['identity'];unset($_COOKIE[REMEMBER_COOKIE]);
+rcheck(identity()===null,'Remembered session cannot continue without its cookie');
+remember_revoke_current($prior);
+rcheck(!isset($_COOKIE[REMEMBER_COOKIE])&&!one('SELECT 1 FROM staff_remember_tokens WHERE selector=?',[$selector]),'Sign out revokes server token and cookie');
+rcheck(!one('SELECT 1 FROM hr_push_subscriptions WHERE endpoint_hash=?',[$hash]),'Sign out revokes restored push device');
+rcheck(remember_restore_token($rotated)===null,'Revoked token cannot restore');
+// Standard sessions still time out, and two independent devices are isolated.
+$_SESSION=['identity'=>$login()];$_SESSION['identity']['last']=time()-1801;
+rcheck(identity()===null,'Ordinary idle timeout retained');
+$_SESSION=['identity'=>$login()];$_SESSION['identity']['issued']=time()-28801;
+rcheck(identity()===null,'Ordinary absolute timeout retained');
+$_SESSION=['identity'=>$login()];remember_issue($staff);$first=remember_parts($_COOKIE[REMEMBER_COOKIE]);$firstCookie=$_COOKIE[REMEMBER_COOKIE];
+$_SESSION=['identity'=>$login()];remember_issue($staff);$second=remember_parts($_COOKIE[REMEMBER_COOKIE]);
+remember_revoke_current();
+rcheck(remember_restore_token($second)===null,'Current device revoked');
+$_COOKIE[REMEMBER_COOKIE]=$firstCookie;$_SESSION=[];
+rcheck(remember_restore_token($first)!==null,'Other device remains valid');
+query('UPDATE staff_remember_tokens SET expires_at=? WHERE selector=?',[time()-1,$first['selector']]);
+$expired=remember_parts($_COOKIE[REMEMBER_COOKIE]);
+rcheck(identity()===null&&remember_restore_token($expired)===null,'Expired token cannot authorize');
+$_SESSION=['identity'=>$login()];remember_issue($staff);$beforeChange=remember_parts($_COOKIE[REMEMBER_COOKIE]);
+query('UPDATE staff SET access_version=access_version+1 WHERE id=?',[$id]);
+rcheck(identity()===null&&remember_restore_token($beforeChange)===null,'Changed staff access revokes active and restored login');
+$staff=one('SELECT * FROM staff WHERE id=?',[$id]);
+$_SESSION=['identity'=>['type'=>'staff','id'=>$id,'email'=>$staff['email'],'sub'=>$staff['google_sub'],'version'=>(int)$staff['access_version'],'issued'=>time(),'last'=>time()]];
+remember_issue($staff);$disabled=remember_parts($_COOKIE[REMEMBER_COOKIE]);
+query('UPDATE staff SET enabled=0 WHERE id=?',[$id]);
+rcheck(identity()===null&&remember_restore_token($disabled)===null,'Disabled HR account cannot restore');
+remember_revoke_staff($id);
+rcheck(!one('SELECT 1 FROM staff_remember_tokens WHERE staff_id=?',[$id]),'Administrative revocation deletes all remembered tokens');
+query('DELETE FROM staff WHERE id=?',[$id]);$_SESSION=[];
+echo "Trusted-device login, rotation, expiry, isolation and revocation passed.\n";

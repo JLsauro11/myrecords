@@ -13,6 +13,7 @@ ini_set('session.use_strict_mode','1');
 ini_set('session.use_only_cookies','1');
 session_set_cookie_params(['lifetime'=>0,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Lax']);
 session_start();
+require_once __DIR__.'/remember.php';
 function h(mixed $v): string { return htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
 function route(string $page, array $params=[]): string { return '/index.php?'.http_build_query(['page'=>$page]+$params); }
 function go(string $page, array $params=[]): never { header('Location: '.route($page,$params),true,303); exit; }
@@ -55,11 +56,13 @@ function audit(string $event,?int $employee=null,?int $request=null,array $detai
 }
 function identity(): ?array {
  $s=$_SESSION['identity']??null;
- if(!$s)return null;
- if(time()-($s['issued']??0)>28800||time()-($s['last']??0)>1800){unset($_SESSION['identity']);return null;}
+ if(!$s)return remember_restore();
+ $remembered=($s['type']??null)==='staff'&&isset($s['remember_selector']);
+ if(!$remembered&&(time()-($s['issued']??0)>28800||time()-($s['last']??0)>1800)){unset($_SESSION['identity']);return null;}
  $table=$s['type']==='staff'?'staff':'employees';
  $row=one("SELECT * FROM $table WHERE id=?",[$s['id']]);
  if(!$row||!$row['enabled']||(int)$row['access_version']!==(int)$s['version']||$row['email']!==$s['email']||$row['google_sub']!==$s['sub']||($table==='employees'&&$row['employment_status']!=='Active')){unset($_SESSION['identity']);return null;}
+ if($remembered&&!remember_validate_session($s,$row)){unset($_SESSION['identity']);return null;}
  $_SESSION['identity']['last']=time();
  $row['type']=$s['type'];return $row;
 }
@@ -119,10 +122,10 @@ function http_json(string $url,?array $data=null,?string $token=null): array {
  if(!is_string($body)||$status!==200)fail('Google sign-in could not be verified. Please try again.');
  return json_decode($body,true,512,JSON_THROW_ON_ERROR);
 }
-function oauth_start(string $mode): never {
+function oauth_start(string $mode,bool $remember=false): never {
  $c=config();if(empty($c['google_client_id'])||empty($c['google_client_secret']))fail('Google sign-in is not configured. Contact HR.');
  $state=bin2hex(random_bytes(32));$verifier=bin2hex(random_bytes(48));$challenge=rtrim(strtr(base64_encode(hash('sha256',$verifier,true)),'+/','-_'),'=');
- $_SESSION['oauth']=['state'=>$state,'verifier'=>$verifier,'mode'=>$mode==='staff'?'staff':'employee','time'=>time()];
+ $_SESSION['oauth']=['state'=>$state,'verifier'=>$verifier,'mode'=>$mode==='staff'?'staff':'employee','remember'=>$mode==='staff'&&$remember&&remember_ready(),'time'=>time()];
  $params=['client_id'=>$c['google_client_id'],'redirect_uri'=>$c['base_url'].'/oauth-callback.php','response_type'=>'code','scope'=>'openid email profile','state'=>$state,'code_challenge'=>$challenge,'code_challenge_method'=>'S256','prompt'=>'select_account'];
  header('Location: https://accounts.google.com/o/oauth2/v2/auth?'.http_build_query($params),true,302);exit;
 }
@@ -148,7 +151,14 @@ function oauth_callback(): never {
  if($r['google_sub']===null){query("UPDATE $table SET google_sub=? WHERE id=?",[$g['sub'],$r['id']]);$r['google_sub']=$g['sub'];}
  return $r;
  });
+ remember_revoke_current();
+ if(($_SESSION['identity']['type']??null)==='staff'&&($type!=='staff'||(int)($_SESSION['identity']['id']??0)!==(int)$row['id']))hr_push_revoke_current(['id'=>$_SESSION['identity']['id']]);
  session_regenerate_id(true);$_SESSION=[];$_SESSION['identity']=['type'=>$type,'id'=>(int)$row['id'],'email'=>$email,'sub'=>$g['sub'],'version'=>(int)$row['access_version'],'issued'=>time(),'last'=>time()];
- audit('login',$type==='employee'?(int)$row['id']:null);
+ if($type==='staff'&&($o['remember']??false)===true){
+  try{if(!remember_issue($row))flash('Trusted-device sign-in is unavailable. Normal session limits apply.','error');}
+  catch(DomainException $e){flash($e->getMessage().' Normal session limits apply.','error');}
+  catch(Throwable $e){error_log('MyRecords: trusted-device sign-in unavailable');flash('Trusted-device sign-in is unavailable. Normal session limits apply.','error');}
+ }
+ audit('login',$type==='employee'?(int)$row['id']:null,['trusted_device'=>isset($_SESSION['identity']['remember_selector'])]);
  go($type==='staff'?'dashboard':'new');
 }

@@ -73,6 +73,10 @@ jobs:
         env:
           MYRECORDS_DELETION_TEST: '1'
         run: php tests/hr-notifications-integration.php
+      - name: Test trusted-device HR sessions
+        env:
+          MYRECORDS_DELETION_TEST: '1'
+        run: php tests/remember-integration.php
       - name: Render isolated UI fixtures
         env:
           MYRECORDS_DELETION_TEST: '1'
